@@ -1,0 +1,19 @@
+{
+  "versions": [
+    {
+      "file": "20261107T172211Z_45b8c861.zip",
+      "fetched_utc": "2026-11-07T17:22:11+00:00",
+      "sha256": "45b8c8613b0ae40ae22f703c5e29011413a6baeabeaea6d0dc5b676a18f6bc64",
+      "size_bytes": 3568789,
+      "routes": 72,
+      "trips": 15141,
+      "stops": 1071,
+      "has_shapes": true,
+      "feed_start_date": "20261102",
+      "feed_end_date": "20271102",
+      "feed_version": "6.507",
+      "calendar_start": "20261102",
+      "calendar_end": "20271102"
+    }
+  ]
+}

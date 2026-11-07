@@ -1,0 +1,32 @@
+{
+  "started_utc": "2026-11-07T17:36:22+00:00",
+  "updated_utc": "2026-11-07T20:01:47+00:00",
+  "feeds": {
+    "vehicle_position": {
+      "name": "vehicle_position",
+      "url": "https://track.ua-gis.com/gtfs/lviv/vehicle_position",
+      "interval": 11,
+      "consecutive_fails": 0,
+      "ok_saved": 794,
+      "ok_unchanged": 1,
+      "quick_retries": 0,
+      "fail_total": 0,
+      "last_success_utc": "2026-11-07T20:01:47+00:00",
+      "last_error": null,
+      "last_bytes": 16556
+    },
+    "trip_updates": {
+      "name": "trip_updates",
+      "url": "https://track.ua-gis.com/gtfs/lviv/trip_updates",
+      "interval": 30,
+      "consecutive_fails": 0,
+      "ok_saved": 285,
+      "ok_unchanged": 1,
+      "quick_retries": 64,
+      "fail_total": 3,
+      "last_success_utc": "2026-11-07T20:01:25+00:00",
+      "last_error": null,
+      "last_bytes": 34398
+    }
+  }
+}

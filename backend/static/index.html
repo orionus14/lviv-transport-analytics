@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Львів: рух транспорту</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root { --bg:#ffffff; --fg:#1b1f24; --muted:#5b6570; --line:#d8dde3; --accent:#1f6feb;
+          --ok:#1a7f37; --warn:#b26a00; --bad:#c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161b22; --fg:#e6edf3; --muted:#9aa5b1; --line:#2d3540; --accent:#58a6ff;
+            --ok:#3fb950; --warn:#e3a008; --bad:#f85149; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height:100%; margin:0; background:var(--bg); color:var(--fg);
+    font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #app { display:flex; flex-direction:column; height:100%; }
+  header { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; padding:8px 16px;
+    border-bottom:1px solid var(--line); background:var(--bg); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  select { font:inherit; padding:4px 8px; background:var(--bg); color:var(--fg);
+    border:1px solid var(--line); border-radius:6px; }
+  .pill { padding:2px 10px; border-radius:999px; border:1px solid var(--line); color:var(--muted); }
+  .pill.ok { color:var(--ok); border-color:var(--ok); }
+  .pill.warn { color:var(--warn); border-color:var(--warn); }
+  .pill.bad { color:var(--bad); border-color:var(--bad); }
+  #map { flex:1; min-height:0; }
+  #banner { display:none; padding:6px 16px; background:var(--bad); color:#fff; }
+  footer { padding:4px 16px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); }
+  footer a { color:var(--accent); }
+  .legend { display:flex; gap:12px; align-items:center; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px;
+    vertical-align:middle; border:1px solid rgba(0,0,0,.4); }
+  @media (max-width:640px) { header { padding:8px 16px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Рух транспорту Львова</h1>
+    <label>Маршрут: <select id="route"><option value="">усі</option></select></label>
+    <span id="count" class="pill">…</span>
+    <span id="age" class="pill">…</span>
+    <span class="legend">
+      <span><span class="dot" style="background:#e8590c"></span>трамвай</span>
+      <span><span class="dot" style="background:#1971c2"></span>автобус</span>
+      <span><span class="dot" style="background:#868e96"></span>невідомий маршрут</span>
+    </span>
+  </header>
+  <div id="banner"></div>
+  <div id="map"></div>
+  <footer>
+    Дані: GTFS / GTFS-Realtime Львова (track.ua-gis.com), ліцензія CC-BY-4.0.
+    Карта: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
+    Позиції оновлюються приблизно раз на 10–15 с; вік кожної позиції видно у підказці.
+  </footer>
+</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+const POLL_MS = 10000;
+const $ = (id) => document.getElementById(id);
+let selected = "";
+let lastGood = 0;
+
+const map = new maplibregl.Map({
+  container: "map",
+  center: [24.0297, 49.8397], zoom: 12,
+  style: { version: 8,
+    sources: { osm: { type: "raster", tileSize: 256, maxzoom: 19,
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      attribution: "© OpenStreetMap contributors" } },
+    layers: [{ id: "osm", type: "raster", source: "osm" }] },
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }));
+
+map.on("load", () => {
+  map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "route-line", type: "line", source: "route",
+    paint: { "line-color": "#6741d9", "line-width": 4, "line-opacity": 0.75 } });
+  map.addSource("veh", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "veh-circle", type: "circle", source: "veh", paint: {
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 7, 17, 10],
+    "circle-color": ["case", ["==", ["to-string", ["get", "route_id"]], ""], "#868e96",
+      ["==", ["get", "route_type"], 0], "#e8590c", "#1971c2"],
+    "circle-opacity": ["case", [">", ["coalesce", ["get", "age_s"], 0], 45], 0.45, 0.95],
+    "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" } });
+  const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: true });
+  map.on("click", "veh-circle", (e) => {
+    const p = e.features[0].properties;
+    const lines = [
+      `<strong>Маршрут ${esc(p.route_name || "невідомий")}</strong>`,
+      `Машина ${esc(p.vehicle_id)}`,
+      p.speed_kmh != null && p.speed_kmh !== "null" ? `Швидкість ${p.speed_kmh} км/год` : "",
+      p.age_s != null && p.age_s !== "null" ? `Позиції ${p.age_s} с` : "",
+      p.trip_known === "false" || p.trip_known === false ? "Рейсу немає в розкладі" : "",
+    ].filter(Boolean);
+    popup.setLngLat(e.lngLat).setHTML(lines.join("<br>")).addTo(map);
+  });
+  map.on("mouseenter", "veh-circle", () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", "veh-circle", () => map.getCanvas().style.cursor = "");
+
+  loadRoutes();
+  poll();
+  setInterval(poll, POLL_MS);
+  setInterval(tickAge, 1000);
+});
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+async function loadRoutes() {
+  try {
+    const r = await fetch("/api/routes"); const j = await r.json();
+    const sel = $("route");
+    const groups = { 0: "Трамваї", 3: "Автобуси" };
+    for (const type of [0, 3]) {
+      const og = document.createElement("optgroup"); og.label = groups[type];
+      j.routes.filter((x) => x.type === type).forEach((x) => {
+        const o = document.createElement("option"); o.value = x.route_id; o.textContent = x.name; og.appendChild(o);
+      });
+      if (og.children.length) sel.appendChild(og);
+    }
+  } catch (e) { /* без списку маршрутів карта все одно працює */ }
+}
+
+$("route").addEventListener("change", async (e) => {
+  selected = e.target.value;
+  const src = map.getSource("route");
+  if (!selected) { src.setData({ type: "FeatureCollection", features: [] }); poll(); return; }
+  try {
+    const r = await fetch(`/api/routes/${encodeURIComponent(selected)}/shapes`);
+    if (!r.ok) throw new Error();
+    const f = await r.json(); src.setData(f);
+    const xs = f.geometry.coordinates.flat();
+    const b = xs.reduce((a, c) => a.extend(c), new maplibregl.LngLatBounds(xs[0], xs[0]));
+    map.fitBounds(b, { padding: 60, maxZoom: 15 });
+  } catch (_) { src.setData({ type: "FeatureCollection", features: [] }); }
+  poll();
+});
+
+async function poll() {
+  try {
+    const r = await fetch("/api/vehicles");
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.status);
+    const feats = selected ? j.features.filter((f) => f.properties.route_id === selected) : j.features;
+    map.getSource("veh").setData({ type: "FeatureCollection", features: feats });
+    lastGood = Date.now();
+    $("count").textContent = `${feats.length} машин`;
+    $("count").className = "pill";
+    $("banner").style.display = "none";
+    window._meta = j.meta; tickAge();
+  } catch (e) {
+    $("banner").style.display = "block";
+    $("banner").textContent = "Не вдалося отримати дані: " + e.message;
+  }
+}
+
+function tickAge() {
+  const m = window._meta; if (!m) return;
+  const base = m.snapshot_age_s ?? m.feed_age_s ?? 0;
+  const age = Math.round(base + (Date.now() - lastGood) / 1000);
+  const el = $("age");
+  const src = { collector: "колектор", live: "потік напряму", collector_stale: "старий знімок" }[m.source] || m.source;
+  el.textContent = `дані ${age} с тому · ${src}`;
+  el.className = "pill " + (age <= 30 ? "ok" : age <= 120 ? "warn" : "bad");
+}
+</script>
+</body>
+</html>
