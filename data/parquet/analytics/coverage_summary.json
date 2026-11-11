@@ -1,0 +1,26 @@
+{
+  "territory_source": "boundary",
+  "territory_km2": 148.35,
+  "n_stops": 1064,
+  "radii": {
+    "300": {
+      "area_km2": 67.49,
+      "share": 0.4549
+    },
+    "500": {
+      "area_km2": 97.24,
+      "share": 0.6555
+    }
+  },
+  "stops_inside_share": 0.7227,
+  "cell_m": 500.0,
+  "cells": {
+    "≤300": 271,
+    "300–500": 113,
+    ">500": 211
+  },
+  "dist_to_stop_median_m": 345.0,
+  "dist_to_stop_p90_m": 1087.8000000000006,
+  "note": "Територія — межа з файлу",
+  "districts": 6
+}

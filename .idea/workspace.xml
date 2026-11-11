@@ -5,28 +5,72 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="bcf367fc-cda1-4a59-bacb-dbf754193704" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/.idea/MKR.iml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/modules.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend/app.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/backend/static/index.html" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/collector/rt_collector.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/collector/static_loader.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/modeling/anomalies.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/modeling/baselines.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/modeling/gbm.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/modeling/simulate_segments.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/processing/build_dataset.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/processing/build_positions.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/processing/build_segment_times.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/processing/build_shape_stops.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/processing/match_to_shapes.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/run_daily.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/scripts/audit_feed.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/scripts/check_trip_ids.py" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/scripts/export_qa_geojson.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/README.md" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/bunching.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/common.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/coverage.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/districts.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/load_profile.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/network_stats.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/punctuality.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/route_kind.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/analytics/speed_analysis.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/backend/analytics_routes.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/backend/eta_service.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/backend/static/dashboard.html" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/db/schema.sql" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/anomaly_benchmark.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/attach_trips.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/clustering.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/compare_anomalies.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/compare_clustering.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/eta_vs_schedule.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/modeling/export_anomalies.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/requirements-db.txt" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/fetch_districts.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/load_postgis.py" afterDir="false" />
+      <change afterPath="$PROJECT_DIR$/scripts/validate_gtfs.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/app.py" beforeDir="false" afterPath="$PROJECT_DIR$/backend/app.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/backend/static/index.html" beforeDir="false" afterPath="$PROJECT_DIR$/backend/static/index.html" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/collector/rt_collector.py" beforeDir="false" afterPath="$PROJECT_DIR$/collector/rt_collector.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/collector/static_loader.py" beforeDir="false" afterPath="$PROJECT_DIR$/collector/static_loader.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/data/health.json" beforeDir="false" afterPath="$PROJECT_DIR$/data/health.json" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/data/parquet/dataset/segments_all.parquet" beforeDir="false" afterPath="$PROJECT_DIR$/data/parquet/dataset/segments_all.parquet" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/data/parquet/matched/2026-11-07.parquet" beforeDir="false" afterPath="$PROJECT_DIR$/data/parquet/matched/2026-11-07.parquet" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/data/parquet/positions/2026-11-07.parquet" beforeDir="false" afterPath="$PROJECT_DIR$/data/parquet/positions/2026-11-07.parquet" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/data/parquet/segments/2026-11-07.parquet" beforeDir="false" afterPath="$PROJECT_DIR$/data/parquet/segments/2026-11-07.parquet" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/SIMULATED.txt" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/dataset/segments_all.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-24.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-25.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-26.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-27.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-28.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-29.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-30.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-10-31.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-11-01.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-11-02.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-11-03.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-11-04.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-11-05.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/data_sim/parquet/segments/2026-11-06.parquet" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/docker-compose.yml" beforeDir="false" afterPath="$PROJECT_DIR$/docker-compose.yml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/gitignore" beforeDir="false" afterPath="$PROJECT_DIR$/gitignore" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/modeling/anomalies.py" beforeDir="false" afterPath="$PROJECT_DIR$/modeling/anomalies.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/modeling/baselines.py" beforeDir="false" afterPath="$PROJECT_DIR$/modeling/baselines.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/modeling/gbm.py" beforeDir="false" afterPath="$PROJECT_DIR$/modeling/gbm.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/modeling/simulate_segments.py" beforeDir="false" afterPath="$PROJECT_DIR$/modeling/simulate_segments.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/processing/build_dataset.py" beforeDir="false" afterPath="$PROJECT_DIR$/processing/build_dataset.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/processing/build_positions.py" beforeDir="false" afterPath="$PROJECT_DIR$/processing/build_positions.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/processing/build_segment_times.py" beforeDir="false" afterPath="$PROJECT_DIR$/processing/build_segment_times.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/processing/build_shape_stops.py" beforeDir="false" afterPath="$PROJECT_DIR$/processing/build_shape_stops.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/processing/match_to_shapes.py" beforeDir="false" afterPath="$PROJECT_DIR$/processing/match_to_shapes.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/run_daily.py" beforeDir="false" afterPath="$PROJECT_DIR$/run_daily.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/audit_feed.py" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/audit_feed.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/check_trip_ids.py" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/check_trip_ids.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scripts/export_qa_geojson.py" beforeDir="false" afterPath="$PROJECT_DIR$/scripts/export_qa_geojson.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -36,32 +80,32 @@
   <component name="FileTemplateManagerImpl">
     <option name="RECENT_TEMPLATES">
       <list>
-        <option value="Python Script" />
         <option value="HTML File" />
+        <option value="Python Script" />
       </list>
     </option>
   </component>
   <component name="Git.Settings">
     <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
   </component>
-  <component name="ProjectColorInfo"><![CDATA[{
-  "associatedIndex": 4
-}]]></component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 4
+}</component>
   <component name="ProjectId" id="3LmrhTezY5YpHxETUCcpEC0oq69" />
   <component name="ProjectViewState">
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent"><![CDATA[{
-  "keyToString": {
-    "DefaultHtmlFileTemplate": "HTML File",
-    "ModuleVcsDetector.initialDetectionPerformed": "true",
-    "RunOnceActivity.ShowReadmeOnStart": "true",
-    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
-    "RunOnceActivity.git.unshallow": "true",
-    "git-widget-placeholder": "main"
+  <component name="PropertiesComponent">{
+  &quot;keyToString&quot;: {
+    &quot;DefaultHtmlFileTemplate&quot;: &quot;HTML File&quot;,
+    &quot;ModuleVcsDetector.initialDetectionPerformed&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252&quot;: &quot;true&quot;,
+    &quot;RunOnceActivity.git.unshallow&quot;: &quot;true&quot;,
+    &quot;git-widget-placeholder&quot;: &quot;main&quot;
   }
-}]]></component>
+}</component>
   <component name="SharedIndexes">
     <attachedChunks>
       <set>

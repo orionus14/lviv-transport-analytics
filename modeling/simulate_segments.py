@@ -1,28 +1,29 @@
 #!/usr/bin/env python3
 """Симулятор: штучні виміри часу проїзду між зупинками на багато днів.
 
-ЦЕ НЕ РЕАЛЬНІ ДАНІ. Результат пишеться в ОКРЕМУ папку (за замовчуванням data_sim), у тому
-самому форматі, що й справжні відрізки, щоб решта скриптів працювала без змін:
-    python modeling/simulate_segments.py --data data --out data_sim --days 14
-    python processing/build_dataset.py --data data_sim
-    python modeling/baselines.py --data data_sim
-У таблицях є колонки is_synthetic=True та injected_anomaly (де вставлена "аварія").
+РЕЗУЛЬТАТ НЕ Є РЕАЛЬНИМИ ДАНИМИ. Він записується в окрему папку (за замовчуванням data_sim)
+у тому самому форматі, що й справжні відрізки, тому решта скриптів працює з ним без змін.
+У таблицях є колонки is_synthetic=True та injected_anomaly (позначка вставленої «аварії»).
 
-Як будується симуляція:
-  - відрізки і їхні довжини беремо зі справжнього розкладу (shape_stops.parquet);
-  - базова швидкість відрізка: медіана зі справжніх вимірів цього відрізка, інакше
-    медіана маршруту, інакше загальна (з data/parquet/dataset/segments_all.parquet);
-  - частота рейсів залежить від частини доби, у вихідні рідше;
-  - час проїзду = довжина / швидкість x коефіцієнт доби (пік повільніше, ніч швидше)
-    x "настрій" рейсу (повільний рейс повільний на кількох відрізках поспіль)
+Побудова симуляції:
+  - відрізки та їхні довжини беруться зі справжнього розкладу (shape_stops.parquet);
+  - базова швидкість відрізка: медіана зі справжніх вимірів цього відрізка, інакше медіана
+    маршруту, інакше загальна (з data/parquet/dataset/segments_all.parquet);
+  - частота рейсів залежить від частини доби, у вихідні рейсів менше; поза вікном роботи
+    транспорту (комендантська година) рейсів немає. Вікно береться з розкладу
+    (data/parquet/analytics/route_stats.parquet), інакше з --service-start/--service-end;
+  - час проїзду = довжина / швидкість x коефіцієнт доби (у пік повільніше, вночі швидше)
+    x «настрій» рейсу (повільний рейс лишається повільним на кількох відрізках поспіль)
     x випадковий шум + стоянка на зупинці;
-  - з імовірністю --incident-rate на рейс стається "аварія": 2-5 відрізків поспіль
-    у 2-4 рази повільніше. Такі виміри позначені injected_anomaly=True.
+  - кожен відрізок має прихований тип за силою впливу піку (0 / 1 / 1.7); сусідні відрізки
+    лінії мають однаковий тип. Типи записуються в <out>/sim_truth/segment_profile.parquet
+    як «правильна відповідь» для перевірки кластеризації;
+  - з імовірністю --incident-rate на рейс стається «аварія»: 2-5 відрізків поспіль у 2-4 рази
+    повільніше; такі виміри позначаються injected_anomaly=True.
 
-Закономірності (коефіцієнти піку тощо) ЗАДАЮ Я, а не виміряно. Тому моделі на цих даних
-показують, чи вміє код знайти закладене, а не якість прогнозу для реального Львова.
-
-Параметри відтворювані: той самий --seed дає ті самі дані.
+Закономірності (коефіцієнти піку тощо) закладені в генераторі, а не виміряні. Тому моделі
+на цих даних показують, чи здатний код знайти закладене, а не якість прогнозу для реального
+Львова. Параметр --seed забезпечує відтворюваність.
 """
 from __future__ import annotations
 
@@ -51,17 +52,40 @@ def passes_per_hour(hour: int, weekend: bool) -> float:
     return 1.0 if hour < 22 else 0.4
 
 
-def speed_factor(hour: int, weekend: bool) -> float:
-    """Множник швидкості: 1 = звичайна, менше = повільніше."""
+# Приховані типи відрізків: сила впливу піку (0 = пік не відчувається, 1 = звичайний, 1.7 = сильний).
+PEAK_STRENGTHS = (0.0, 1.0, 1.7)
+PEAK_WEIGHTS = (0.25, 0.50, 0.25)
+BLOCK = 4  # сусідні зупинки одного маршруту мають однаковий тип, як у реальних районах міста
+
+
+def speed_factor(hour: int, weekend: bool, strength: float = 1.0) -> float:
+    """Множник швидкості: 1 = звичайна, менше = повільніше. strength задає силу піку."""
     if hour < 6 or hour >= 22:
         return 1.20
     if weekend:
         return 1.05
     if 7 <= hour < 10:
-        return 0.70
+        return 1 - 0.30 * strength
     if 16 <= hour < 19:
-        return 0.65
+        return 1 - 0.35 * strength
     return 1.00
+
+
+def is_peak(hour: int, weekend: bool) -> bool:
+    return (not weekend) and (7 <= hour < 10 or 16 <= hour < 19)
+
+
+def service_window(data: Path) -> tuple[int, int]:
+    """Години (місцевий час), у межах яких ходить транспорт: з розкладу, якщо він оброблений."""
+    path = data / "parquet" / "analytics" / "route_stats.parquet"
+    if not path.exists():
+        return 5, 23
+    rs = pd.read_parquet(path)
+    starts = pd.to_numeric(rs["service_start"].str.slice(0, 2), errors="coerce").dropna()
+    ends = pd.to_numeric(rs["service_end"].str.slice(0, 2), errors="coerce").dropna()
+    if starts.empty or ends.empty:
+        return 5, 23
+    return int(starts.min()), int(min(ends.max() + 1, 24))
 
 
 def calibration(data: Path):
@@ -79,9 +103,19 @@ def calibration(data: Path):
     return by_seg, by_route, glob, cv
 
 
+def peak_strengths(shape_id: str, n: int, truth: dict, rng_truth: np.random.Generator) -> np.ndarray:
+    """Сила піку для кожного відрізка лінії; значення зберігаються як «правильна відповідь»."""
+    if shape_id not in truth:
+        blocks = rng_truth.choice(PEAK_STRENGTHS, size=(n + BLOCK - 1) // BLOCK, p=PEAK_WEIGHTS)
+        truth[shape_id] = np.repeat(blocks, BLOCK)[:n]
+    return truth[shape_id]
+
+
 def simulate_day(day: date, shape_stops: pd.DataFrame, base_kmh: dict, route_kmh: dict,
                  glob_kmh: float, sigma: float, incident_rate: float,
-                 rng: np.random.Generator, pass_counter: list[int]) -> pd.DataFrame:
+                 rng: np.random.Generator, pass_counter: list[int],
+                 truth: dict, rng_truth: np.random.Generator,
+                 window: tuple[int, int] = (0, 24)) -> pd.DataFrame:
     weekend = day.weekday() >= 5
     frames = []
     for shape_id, g in shape_stops.groupby("shape_id", sort=False):
@@ -97,7 +131,10 @@ def simulate_day(day: date, shape_stops: pd.DataFrame, base_kmh: dict, route_kmh
         to_ids = g["stop_id"].to_numpy()[1:]
         idx = g["stop_idx"].to_numpy()[:-1]
         n = len(seg_len)
-        for hour in range(24):
+        strengths = peak_strengths(shape_id, n, truth, rng_truth)
+        for hour in range(window[0], window[1]):
+            sf = np.array([speed_factor(hour, weekend, st) for st in strengths])
+            dwell_k = 1.3 if is_peak(hour, weekend) else 1.0
             k = rng.poisson(passes_per_hour(hour, weekend))
             for _ in range(k):
                 start = datetime(day.year, day.month, day.day, hour, tzinfo=TZ) \
@@ -116,8 +153,8 @@ def simulate_day(day: date, shape_stops: pd.DataFrame, base_kmh: dict, route_kmh
                     mult[s0:s0 + ln] *= rng.uniform(2.0, 4.0)
                     incident[s0:s0 + ln] = True
                 # швидкість змінюється по ходу рейсу разом з годиною
-                run = seg_len / (base * speed_factor(hour, weekend)) * mult * noise
-                dwell = rng.gamma(2.0, 6.0, n) * (1.3 if speed_factor(hour, weekend) < 0.8 else 1.0)
+                run = seg_len / (base * sf) * mult * noise
+                dwell = rng.gamma(2.0, 6.0, n) * dwell_k
                 tt = run + dwell
                 t_to = np.cumsum(tt)
                 t_from = np.concatenate([[0.0], t_to[:-1]])
@@ -149,6 +186,8 @@ def main() -> int:
     ap.add_argument("--incident-rate", type=float, default=0.03,
                     help="імовірність "
                     "аварії на рейс")
+    ap.add_argument("--service-start", type=int, help="година початку руху (за замовчуванням з розкладу, інакше 5)")
+    ap.add_argument("--service-end", type=int, help="година, до якої ходить транспорт, не включно (інакше 23)")
     ap.add_argument("--max-shapes", type=int, help="обмежити кількість ліній (для швидкого тесту)")
     args = ap.parse_args()
     data, out = Path(args.data), Path(args.out)
@@ -164,6 +203,11 @@ def main() -> int:
     if args.max_shapes:
         keep = shape_stops["shape_id"].drop_duplicates().head(args.max_shapes)
         shape_stops = shape_stops[shape_stops["shape_id"].isin(keep)]
+    window = service_window(data)
+    if args.service_start is not None or args.service_end is not None:
+        window = (args.service_start if args.service_start is not None else window[0],
+                  args.service_end if args.service_end is not None else window[1])
+    print(f"Вікно роботи транспорту: {window[0]:02d}:00–{window[1] % 24:02d}:00 (поза ним рейсів немає)")
     base_kmh, route_kmh, glob_kmh, sigma = calibration(data)
     print(f"Калібрування за справжніми даними: відрізків із швидкістю {len(base_kmh)}, "
           f"маршрутів {len(route_kmh)}, загальна швидкість {glob_kmh:.1f} км/год, "
@@ -177,11 +221,13 @@ def main() -> int:
         "ШТУЧНІ ДАНІ, створені modeling/simulate_segments.py. Не використовувати як реальні.\n",
         encoding="utf-8")
     counter = [0]
+    truth: dict = {}
+    rng_truth = np.random.default_rng(args.seed + 1)
     total = 0
     for k in range(args.days):
         day = end - timedelta(days=args.days - 1 - k)
         df = simulate_day(day, shape_stops, base_kmh, route_kmh, glob_kmh, sigma,
-                          args.incident_rate, rng, counter)
+                          args.incident_rate, rng, counter, truth, rng_truth, window)
         if df.empty:
             continue
         # Файл дня за місцевою датою початку відрізка; прохід може перетнути північ, це нормально.
@@ -190,6 +236,13 @@ def main() -> int:
         total += len(df)
         print(f"{day} ({'вихідний' if day.weekday() >= 5 else 'будній'}): "
               f"{len(df)} вимірів, аварійних {int(df['injected_anomaly'].sum())}")
+    # «Правильна відповідь» для перевірки кластеризації: прихований тип кожного відрізка.
+    rows = [(f"{sid}|{int(idx)}", float(st)) for sid, arr in truth.items()
+            for idx, st in zip(shape_stops[shape_stops["shape_id"] == sid].sort_values("stop_idx")["stop_idx"], arr)]
+    truth_dir = out / "sim_truth"
+    truth_dir.mkdir(exist_ok=True)
+    pd.DataFrame(rows, columns=["seg_key", "peak_strength"]).to_parquet(
+        truth_dir / "segment_profile.parquet", index=False)
     print(f"\nГотово: {total} штучних вимірів у {seg_dir}")
     print("Далі: python processing\\build_dataset.py --data " + str(out)
           + "  і  python modeling\\baselines.py --data " + str(out))

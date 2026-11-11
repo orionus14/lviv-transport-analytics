@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""Перетворює сирі знімки (data/raw) у таблицю позицій по днях.
+"""Перетворення сирих знімків (data/raw) на таблицю позицій по днях.
 
-Результат: data/parquet/positions/<дата>.parquet, один рядок = одне
-унікальне спостереження (машина + мітка часу машини).
+Результат: data/parquet/positions/<дата>.parquet, один рядок = одне унікальне спостереження
+(машина + мітка часу машини).
 
-Що робить:
-  * прибирає дублікати: той самий (машина, мітка) у кількох знімках лишається один раз;
-  * рахує вік запису на момент отримання (age_s) і позначає живі (is_live);
-  * позначає записи з координатами поза межами Львова (valid_coords = False).
-Нічого не видаляє за якістю: усі фільтри робляться пізніше за колонками-прапорцями,
-щоб можна було змінювати правила, не збираючи дані заново.
-
-Запуск:
-    python processing/build_positions.py --data data
-    python processing/build_positions.py --data data --date 2026-11-07 --force
+Виконується:
+  * видалення дублікатів: однаковий (машина, мітка) з кількох знімків лишається один раз;
+  * розрахунок віку запису на момент отримання (age_s) і позначення живих записів (is_live);
+  * позначення записів з координатами поза межами Львова (valid_coords = False).
+Записи за якістю не видаляються: усі фільтри застосовуються пізніше за колонками-прапорцями,
+тому правила можна змінювати без повторного збору даних.
 """
 from __future__ import annotations
 
@@ -128,12 +124,13 @@ def main() -> int:
 
     out_dir = data / "parquet" / "positions"
     out_dir.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     for day in days:
         out = out_dir / f"{day}.parquet"
-        # Завершені дні вже не змінюються, тож повторно їх не рахуємо.
-        if out.exists() and day < today and not args.force:
+        # День пропускається, лише якщо результат новіший за останній сирий знімок цього дня:
+        # так не губляться знімки, що надійшли після попередньої обробки.
+        newest = max((f.stat().st_mtime for f in (raw / day).glob("*") if f.is_file()), default=0.0)
+        if out.exists() and out.stat().st_mtime >= newest and not args.force:
             print(f"{day}: вже оброблено ({out.name}), пропускаю (--force щоб перебудувати)")
             continue
         df, st = build_day(raw / day, args.live_seconds, LVIV_BBOX)

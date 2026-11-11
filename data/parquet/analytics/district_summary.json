@@ -1,0 +1,12 @@
+{
+  "districts": 6,
+  "synthetic": false,
+  "components": [
+    "speed_kmh",
+    "peak_drop_pct",
+    "bunch_share",
+    "share_late",
+    "uncovered_share"
+  ],
+  "note": "Індекс порівнює райони між собою (середній відносний ранг), а не оцінює їх абсолютно."
+}

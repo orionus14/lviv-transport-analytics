@@ -1,0 +1,32 @@
+{
+  "schedule": "20261107T172211Z_45b8c861.zip",
+  "peak_share": 0.85,
+  "observed": true,
+  "synthetic": false,
+  "note": "Завантаженість — це інтенсивність руху рейсів; кількість пасажирів у потоці недоступна.",
+  "weekday": {
+    "peak_windows": [
+      [
+        7,
+        20
+      ]
+    ],
+    "max_trips_active": 1127,
+    "peak_hour": 8,
+    "speed_in_peak_kmh": 15.89,
+    "speed_off_peak_kmh": 18.45,
+    "corr_load_speed": -0.883
+  },
+  "weekend": {
+    "peak_windows": [
+      [
+        8,
+        21
+      ]
+    ],
+    "max_trips_active": 945,
+    "peak_hour": 16,
+    "speed_in_peak_kmh": 17.99,
+    "speed_off_peak_kmh": 18.59
+  }
+}

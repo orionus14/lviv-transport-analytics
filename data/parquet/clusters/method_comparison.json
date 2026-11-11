@@ -1,0 +1,28 @@
+{
+  "synthetic": false,
+  "segments": {
+    "objects": 13
+  },
+  "routes": {
+    "objects": 50,
+    "features": [
+      "wd_day",
+      "wd_evening_peak",
+      "weekend",
+      "level"
+    ],
+    "kmeans": {
+      "clusters": 2,
+      "noise_share": 0.0,
+      "silhouette": 0.296,
+      "davies_bouldin": 1.195,
+      "stability_ari": 0.603,
+      "params": {
+        "k": 2
+      }
+    },
+    "dbscan": {
+      "found": false
+    }
+  }
+}

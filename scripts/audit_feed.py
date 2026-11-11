@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Перевірка зібраних даних: скільки машин живих, чи свіжі дані, як часто оновлюються.
+"""Аудит зібраних даних потоку: частка живих машин, свіжість позицій, частота оновлень.
 
-Потік віддає не лише машини, що їдуть зараз, а й останні відомі позиції давно
-«мовчазних» машин. Тому тут вони ділиться на живих (мітка свіжа) і застарілих.
-
-Запуск:
-    python scripts/audit_feed.py --data data
-    python scripts/audit_feed.py --data data --date 2026-11-08
-    python scripts/audit_feed.py --data data --live-seconds 90
+Потік містить не лише машини на лінії, а й останні відомі позиції давно мовчазних машин,
+тому записи діляться на живі (свіжа мітка часу) і застарілі. У звіті: розподіл віку записів,
+частка записів з trip_id, типова пауза між оновленнями однієї машини та кількість унікальних
+спостережень на годину реальної роботи колектора.
 """
 from __future__ import annotations
 
@@ -21,7 +18,7 @@ from google.transit import gtfs_realtime_pb2
 
 
 def file_time(path: Path) -> datetime:
-    """Час отримання знімка беремо з імені файлу (UTC)."""
+    """Час отримання знімка береться з імені файлу (UTC)."""
     stamp = path.name.split(".")[0]
     return datetime.strptime(stamp, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
 
@@ -138,7 +135,7 @@ def main() -> int:
         prev_time, prev = fetched, cur
 
     first, last = file_time(files[0]), file_time(files[-1])
-    # Час, коли колектор справді працював: проміжки довші за 60 с (зупинки, перезапуски) не рахуємо
+    # Час, коли колектор справді працював: проміжки довші за 60 с (зупинки, перезапуски) не враховуються
     covered_s = sum(g for g in gaps if g <= 60) + (statistics.median(gaps) if gaps else 0)
     span_h = max(covered_s / 3600, 1e-9)
 

@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
 """Час проїзду між сусідніми зупинками, виміряний за позиціями машин.
 
-Для кожної машини і лінії беремо її записи on_route у порядку часу. Один "прохід" це
-неперервна їзда вздовж лінії вперед (пауза між записами понад 5 хв або крок назад понад
-200 м починає новий прохід). Момент, коли машина проїжджала зупинку, знаходимо лінійною
-інтерполяцією між двома сусідніми записами, між якими лежить місце зупинки.
+Для кожної машини і лінії береться послідовність записів on_route за часом. Один «прохід»
+це неперервна їзда вздовж лінії вперед (пауза між записами понад 5 хв або крок назад понад
+200 м починає новий прохід). Момент проїзду зупинки визначається лінійною інтерполяцією
+між двома сусідніми записами, між якими лежить місце зупинки.
 
-Момент приймається лише якщо:
-  - два записи не далі ніж MAX_GAP_S один від одного (інакше не знаємо, що було між ними);
-  - реалістична швидкість між ними (не більше MAX_SPEED_MPS).
+Момент приймається лише за умов:
+  - два записи розділені не більше ніж на MAX_GAP_S (інакше невідомо, що було між ними);
+  - швидкість між ними реалістична (не більша за MAX_SPEED_MPS).
 
 Час проїзду відрізка = момент проїзду наступної зупинки мінус поточної, лише якщо обидва
-моменти з одного проходу. Час включає стоянку на початковій зупинці: пасажири
-заходять до того, як ми фіксуємо проїзд, і це частина реального руху.
+моменти належать одному проходу. Час включає стоянку на початковій зупинці: посадка
+пасажирів є частиною реального руху.
 
 Прапорець quality_ok: обидві зупинки близько до лінії (<= 60 м), порядок не виправлявся,
 довжина відрізка від 20 до 1500 м.
 
 Результат: data/parquet/segments/<дата>.parquet. Колонки:
   vehicle_id, shape_id, route_id, pass_id, stop_idx, from_stop_id, to_stop_id,
-  t_from, t_to, travel_s, seg_len_m, speed_mps, quality_ok
-
-Запуск:
-    python processing/build_segment_times.py --data data
+  t_from, t_to, travel_s, seg_len_m, speed_mps, quality_ok, trip_id
+trip_id: рейс розкладу, який машина виконувала в цьому проході (найчастіший відомий trip_id
+серед записів проходу; порожньо, якщо потік рейс не вказував або його немає в розкладі).
+Він потрібен для порівняння фактичного руху з розкладом.
 """
 from __future__ import annotations
 
@@ -82,11 +82,9 @@ def build_day(matched: pd.DataFrame, shape_stops: pd.DataFrame) -> pd.DataFrame:
         t = g["t"].to_numpy()
         a = g["along_m"].to_numpy()
         # розбиття на проходи
-        cummax = np.maximum.accumulate(a)
         brk = np.zeros(len(t), dtype=bool)
         brk[1:] = (np.diff(t) > PASS_BREAK_S)
-        # крок назад рахуємо відносно найвищого досягнутого значення у проході
-        start = 0
+        # крок назад визначається відносно найвищого досягнутого значення у проході
         pass_id = np.zeros(len(t), dtype=int)
         pid = 0
         peak = a[0]
@@ -98,10 +96,14 @@ def build_day(matched: pd.DataFrame, shape_stops: pd.DataFrame) -> pd.DataFrame:
                 peak = max(peak, a[k])
             pass_id[k] = pid
         stop_along = ss["along_m"].to_numpy()
+        known = g["trip_known"].to_numpy(bool) if "trip_known" in g else np.zeros(len(g), bool)
+        trips = g["trip_id"].to_numpy()
         for p in np.unique(pass_id):
             m = pass_id == p
             if m.sum() < 2:
                 continue
+            tid = trips[m & known]
+            trip = pd.Series(tid).mode().iloc[0] if len(tid) else None
             cross = crossings_for_pass(t[m], a[m], stop_along)
             for i in range(len(stop_along) - 1):
                 t0, t1 = cross[i], cross[i + 1]
@@ -114,9 +116,9 @@ def build_day(matched: pd.DataFrame, shape_stops: pd.DataFrame) -> pd.DataFrame:
                         and MIN_SEG_M <= seg <= MAX_SEG_M)
                 out_rows.append((vid, sid, r0["route_id"], int(p), int(r0["stop_idx"]),
                                  r0["stop_id"], r1["stop_id"], t0, t1, t1 - t0, seg,
-                                 seg / (t1 - t0), bool(qual)))
+                                 seg / (t1 - t0), bool(qual), trip))
     cols = ["vehicle_id", "shape_id", "route_id", "pass_id", "stop_idx", "from_stop_id",
-            "to_stop_id", "t_from", "t_to", "travel_s", "seg_len_m", "speed_mps", "quality_ok"]
+            "to_stop_id", "t_from", "t_to", "travel_s", "seg_len_m", "speed_mps", "quality_ok", "trip_id"]
     res = pd.DataFrame(out_rows, columns=cols)
     if len(res):
         res["t_from"] = pd.to_datetime(res["t_from"], unit="s", utc=True)
@@ -183,11 +185,10 @@ def main() -> int:
 
     out_dir = data / "parquet" / "segments"
     out_dir.mkdir(parents=True, exist_ok=True)
-    from datetime import datetime, timezone
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     for f in files:
         out = out_dir / f.name
-        if out.exists() and f.stem < today and not args.force:
+        # Пропуск лише тоді, коли результат новіший за вхідну таблицю зіставлених позицій цього дня.
+        if out.exists() and out.stat().st_mtime >= f.stat().st_mtime and not args.force:
             print(f"{f.stem}: вже оброблено, пропускаю (--force щоб перебудувати)")
             continue
         matched = pd.read_parquet(f)

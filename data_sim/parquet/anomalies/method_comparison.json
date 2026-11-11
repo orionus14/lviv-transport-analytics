@@ -1,0 +1,35 @@
+{
+  "synthetic": true,
+  "budget": 4363,
+  "tested": 436294,
+  "methods": {
+    "M1": {
+      "ap": 0.524,
+      "precision": 0.281,
+      "recall": 0.696,
+      "events_found": 0.886,
+      "false_alarms_per_1000": 98.5
+    },
+    "M3": {
+      "ap": 0.419,
+      "precision": 0.23,
+      "recall": 0.571,
+      "events_found": 0.842,
+      "false_alarms_per_1000": 81.7
+    },
+    "IF": {
+      "ap": 0.169,
+      "precision": 0.171,
+      "recall": 0.424,
+      "events_found": 0.679,
+      "false_alarms_per_1000": 152.9
+    },
+    "LOF": {
+      "ap": 0.077,
+      "precision": 0.104,
+      "recall": 0.257,
+      "events_found": 0.601,
+      "false_alarms_per_1000": 176.2
+    }
+  }
+}

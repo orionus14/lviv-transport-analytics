@@ -1,0 +1,71 @@
+{
+  "synthetic": false,
+  "passages": 93438,
+  "headways": 84935,
+  "usable": 84935,
+  "bunch_share": 0.0374,
+  "gap_share": 0.1462,
+  "bunch_ratio": 0.35,
+  "gap_ratio": 2.0,
+  "min_sched_s": 240.0,
+  "ref_schedule_share": 1.0,
+  "ewt_excess_s": 242.5,
+  "days": [
+    "2026-11-07",
+    "2026-11-11"
+  ],
+  "silhouette": 0.3778011057360795,
+  "by_hour": {
+    "13": {
+      "n": 48,
+      "bunch_share": 0.2083,
+      "gap_share": 0.0
+    },
+    "14": {
+      "n": 4628,
+      "bunch_share": 0.0229,
+      "gap_share": 0.298
+    },
+    "15": {
+      "n": 9682,
+      "bunch_share": 0.0182,
+      "gap_share": 0.2442
+    },
+    "16": {
+      "n": 9609,
+      "bunch_share": 0.0184,
+      "gap_share": 0.2152
+    },
+    "17": {
+      "n": 9650,
+      "bunch_share": 0.0235,
+      "gap_share": 0.0902
+    },
+    "18": {
+      "n": 9918,
+      "bunch_share": 0.04,
+      "gap_share": 0.2423
+    },
+    "19": {
+      "n": 13875,
+      "bunch_share": 0.0505,
+      "gap_share": 0.0859
+    },
+    "20": {
+      "n": 17660,
+      "bunch_share": 0.0528,
+      "gap_share": 0.0604
+    },
+    "21": {
+      "n": 9654,
+      "bunch_share": 0.046,
+      "gap_share": 0.1096
+    },
+    "22": {
+      "n": 211,
+      "bunch_share": 0.0427,
+      "gap_share": 0.0853
+    }
+  },
+  "note": "Частки провалів і EWT оцінюються зверху: машини, яких немає у вимірах, збільшують інтервали."
+}

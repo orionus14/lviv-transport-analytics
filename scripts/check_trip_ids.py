@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
-"""Перевірка: чи існують trip_id з потоку в розкладі (GTFS Static).
+"""Звірка потоку з розкладом: чи існують trip_id і route_id живих машин у GTFS Static.
 
-Для кожної ЖИВОЇ машини дивимось, чи її trip_id є в trips.txt, а якщо потік
-передає route_id, то чи збігається він із маршрутом цього рейсу в розкладі.
-Також рахуємо, скільки маршрутів розкладу взагалі присутні в потоці.
-
-Запуск (спершу завантажте розклад: python collector/static_loader.py --out data):
-    python scripts/check_trip_ids.py --data data
-    python scripts/check_trip_ids.py --data data --snapshots 60
+Для кожної живої машини перевіряється наявність її trip_id у trips.txt та збіг route_id із
+маршрутом цього рейсу. Для невідомих рейсів наводиться діагностика (скільки машин, на яких
+маршрутах), також визначається, які маршрути розкладу присутні в потоці, і розподіл за типами
+транспорту.
 """
 from __future__ import annotations
 
@@ -105,7 +102,7 @@ def main() -> int:
                 continue
             v = ent.vehicle
             if not v.timestamp or f_ts - v.timestamp > args.live_seconds:
-                continue  # застарілі записи не перевіряємо
+                continue  # застарілі записи не перевіряються
             vid = v.vehicle.id or ent.id
             live_ids.add(vid)
             tid = v.trip.trip_id

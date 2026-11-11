@@ -1,7 +1,7 @@
 data/
+data_sim/
+models/
 .venv/
 __pycache__/
 *.pyc
 .env
-data_sim/
-models/

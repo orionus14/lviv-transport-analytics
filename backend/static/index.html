@@ -25,13 +25,50 @@
   .pill.ok { color:var(--ok); border-color:var(--ok); }
   .pill.warn { color:var(--warn); border-color:var(--warn); }
   .pill.bad { color:var(--bad); border-color:var(--bad); }
-  #map { flex:1; min-height:0; }
+  #mapwrap { flex:1; min-height:0; position:relative; }
+  #map { position:absolute; inset:0; }
+  #clu-legend { display:none; position:absolute; left:12px; bottom:30px; z-index:2; background:rgba(255,255,255,.95);
+    color:#1b1f24; padding:8px 10px; border-radius:8px; font-size:12px; line-height:1.5; max-width:290px;
+    box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  #clu-legend b { display:block; margin-bottom:2px; }
+  #clu-legend .sw { display:inline-block; width:22px; height:5px; border-radius:3px; margin-right:6px; vertical-align:middle; }
+  #clu-legend em { color:#8a5a00; }
+  #cov-panel { display:none; position:absolute; left:12px; top:12px; z-index:2; background:rgba(255,255,255,.95);
+    color:#1b1f24; padding:8px 10px; border-radius:8px; font-size:12px; line-height:1.7; box-shadow:0 1px 4px rgba(0,0,0,.3); }
+  #cov-panel b { display:block; margin-bottom:2px; }
+  #cov-panel label { display:block; cursor:pointer; }
+  #cov-panel .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin:0 4px 0 2px; vertical-align:middle; }
+  #cov-panel em { display:block; color:#555; font-style:normal; margin-top:4px; max-width:230px; }
   #banner { display:none; padding:6px 16px; background:var(--bad); color:#fff; }
   footer { padding:4px 16px; font-size:12px; color:var(--muted); border-top:1px solid var(--line); }
   footer a { color:var(--accent); }
   .legend { display:flex; gap:12px; align-items:center; }
   .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:4px;
     vertical-align:middle; border:1px solid rgba(0,0,0,.4); }
+  /* Підказки на карті мають власний світлий фон, тому колір тексту задається окремо від теми сторінки. */
+  .maplibregl-popup-content { background:#ffffff; color:#1b1f24; font-size:13px; line-height:1.45; }
+  .maplibregl-popup-content strong { color:#1b1f24; }
+  .eta { margin-top:6px; border-top:1px solid #d0d5dd; padding-top:4px; }
+  .eta table { border-collapse:collapse; width:100%; font-size:12px; }
+  .eta th { text-align:right; font-weight:600; color:#555; padding:1px 4px; }
+  .eta th:first-child, .eta td:first-child { text-align:left; }
+  .eta td { padding:1px 4px; text-align:right; white-space:nowrap; }
+  .eta td:first-child { white-space:normal; max-width:150px; }
+  .eta .late { color:#c92a2a; } .eta .early { color:#2b8a3e; }
+  .eta em { color:#8a5a00; font-style:normal; display:block; }
+  .maplibregl-popup-anchor-top .maplibregl-popup-tip, .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+  .maplibregl-popup-anchor-top-right .maplibregl-popup-tip { border-bottom-color:#ffffff; }
+  .maplibregl-popup-anchor-bottom .maplibregl-popup-tip, .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+  .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip { border-top-color:#ffffff; }
+  .modes { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .modes button { font:inherit; padding:4px 12px; background:var(--bg); color:var(--fg); border:0; cursor:pointer; }
+  .modes button.on { background:var(--accent); color:#fff; }
+  .modes button:disabled { opacity:.5; cursor:not-allowed; }
+  button.ctl { font:inherit; padding:4px 12px; background:var(--bg); color:var(--fg);
+    border:1px solid var(--line); border-radius:6px; cursor:pointer; }
+  #replaybar { display:none; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:8px 16px;
+    border-bottom:1px solid var(--line); background:var(--bg); }
+  #slider { flex:1 1 260px; min-width:160px; }
   @media (max-width:640px) { header { padding:8px 16px; } }
 </style>
 </head>
@@ -39,17 +76,52 @@
 <div id="app">
   <header>
     <h1>Рух транспорту Львова</h1>
+    <a href="/dashboard" style="color:var(--accent);text-decoration:none">Аналітика →</a>
+    <span class="modes"><button id="m-live" class="on">Наживо</button><button id="m-replay">Відтворення</button></span>
     <label>Маршрут: <select id="route"><option value="">усі</option></select></label>
     <span id="count" class="pill">…</span>
+    <label id="clu-wrap" style="display:none"><input type="checkbox" id="clu-on"> Типи відрізків</label>
+    <label id="anom-wrap" style="display:none"><input type="checkbox" id="anom-on" checked> Аномалії
+      <span id="anom-count" class="pill">0</span><span id="anom-demo" class="pill warn" style="display:none"
+        title="Ці аномалії створені симуляцією, а не виміряні">демо: штучні дані</span></label>
     <span id="age" class="pill">…</span>
+    <span id="near-hint" class="pill" style="display:none"
+      title="Клік по вільному місцю карти показує зупинки, маршрути й аномалії навколо (дані з PostGIS)">клік по карті: що поруч</span>
     <span class="legend">
       <span><span class="dot" style="background:#e8590c"></span>трамвай</span>
+      <span><span class="dot" style="background:#2f9e44"></span>тролейбус</span>
       <span><span class="dot" style="background:#1971c2"></span>автобус</span>
       <span><span class="dot" style="background:#868e96"></span>невідомий маршрут</span>
+      <span>▲ вістря — напрямок руху (для машин, що їдуть)</span>
+      <span><span class="dot" style="background:#e03131;border-radius:2px"></span>аномалія</span>
+      <span><span class="dot" style="background:#f08c00;border-radius:2px"></span>підозра</span>
     </span>
   </header>
+  <div id="replaybar">
+    <label>Збір: <select id="session"></select></label>
+    <button id="play" class="ctl">▶ Грати</button>
+    <label>Швидкість: <select id="speed">
+      <option value="1">1×</option><option value="5">5×</option>
+      <option value="15" selected>15×</option><option value="60">60×</option></select></label>
+    <input id="slider" type="range" min="0" max="0" step="5" value="0">
+    <span id="rtime" class="pill">…</span>
+  </div>
   <div id="banner"></div>
-  <div id="map"></div>
+  <div id="mapwrap"><div id="map"></div><div id="clu-legend"></div>
+    <div id="cov-panel"><b>Аналітика мережі</b>
+      <div id="cov-rows" style="display:none">
+      <label><input type="checkbox" data-cov="boundary"><span class="sw" style="background:#1b1f24"></span>межа міста</label>
+      <label><input type="checkbox" data-cov="zone500"><span class="sw" style="background:#74c0fc"></span>зона 500 м від зупинок</label>
+      <label><input type="checkbox" data-cov="zone300"><span class="sw" style="background:#2f9e44"></span>зона 300 м від зупинок</label>
+      <label><input type="checkbox" data-cov="grid"><span class="sw" style="background:linear-gradient(90deg,#2f9e44,#f08c00,#e03131)"></span>сітка доступності</label>
+      <label><input type="checkbox" data-cov="stops"><span class="sw" style="background:#1971c2;border-radius:50%"></span>зупинки (червоні — за межею)</label>
+      <em id="cov-note"></em></div>
+      <div id="bun-rows" style="display:none">
+      <label><input type="checkbox" id="bun-on"><span class="sw" style="background:linear-gradient(90deg,#ffe066,#f08c00,#e03131,#862e9c)"></span>скупчення машин на зупинках</label>
+      <em id="bun-note"></em></div>
+      <div id="dis-rows" style="display:none">
+      <label><input type="checkbox" id="dis-on"><span class="sw" style="background:linear-gradient(90deg,#ffe8cc,#c92a2a)"></span>райони за індексом проблемності</label>
+      <em id="dis-note"></em></div></div></div>
   <footer>
     Дані: GTFS / GTFS-Realtime Львова (track.ua-gis.com), ліцензія CC-BY-4.0.
     Карта: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.
@@ -59,9 +131,31 @@
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
 const POLL_MS = 10000;
+function compass(deg) {
+  return ["північ", "північний схід", "схід", "південний схід", "південь",
+          "південний захід", "захід", "північний захід"][Math.round(deg / 45) % 8];
+}
+const NEAR_RADIUS_M = 300;   // радіус пошуку «що поруч» (клік по карті)
+const MIN_ARROW_KMH = 3;   // стоячі машини стрілки не мають: напрямок у них ненадійний
+
+// Іконка стрілки (вістря вгору, тобто на північ) для шару veh-arrow.
+function arrowImage() {
+  const n = 64, c = document.createElement("canvas");
+  c.width = c.height = n;
+  const g = c.getContext("2d");
+  g.beginPath();
+  g.moveTo(n / 2, 2);            // вістря
+  g.lineTo(n / 2 + 12, n / 2 + 6);   // права сторона основи (ховається під кружечком)
+  g.lineTo(n / 2 - 12, n / 2 + 6);   // ліва сторона основи
+  g.closePath();
+  g.fillStyle = "#000";
+  g.fill();
+  return g.getImageData(0, 0, n, n);
+}
 const $ = (id) => document.getElementById(id);
 let selected = "";
 let lastGood = 0;
+let mode = "live";
 
 const map = new maplibregl.Map({
   container: "map",
@@ -78,11 +172,38 @@ map.on("load", () => {
   map.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer({ id: "route-line", type: "line", source: "route",
     paint: { "line-color": "#6741d9", "line-width": 4, "line-opacity": 0.75 } });
+  map.addSource("clu", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "clu-halo", type: "line", source: "clu", layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#ffffff", "line-width": 8, "line-opacity": 0.8 } });
+  map.addLayer({ id: "clu-line", type: "line", source: "clu", layout: { visibility: "none", "line-cap": "round", "line-join": "round" },
+    paint: { "line-color": "#7048e8", "line-width": 5, "line-opacity": 0.9 } });
+  map.addSource("anom", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "anom-halo", type: "line", source: "anom",
+    paint: { "line-color": "#ffffff", "line-width": 10, "line-opacity": 0.8 },
+    layout: { "line-cap": "round", "line-join": "round" } });
+  map.addLayer({ id: "anom-line", type: "line", source: "anom", layout: { "line-cap": "round", "line-join": "round" },
+    paint: { "line-width": 6, "line-color": ["case", ["==", ["get", "level"], "confirmed"], "#e03131", "#f08c00"] } });
   map.addSource("veh", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  // Стрілка напрямку: однотонна іконка (SDF), яка фарбується в колір маршруту і повертається за bearing.
+  // Малюється під кружечком, тож із-під нього виглядає лише вістря, спрямоване за рухом.
+  map.addImage("veh-arrow", arrowImage(), { sdf: true });
+  map.addLayer({ id: "veh-arrow", type: "symbol", source: "veh",
+    filter: ["all",
+      ["==", ["typeof", ["get", "bearing"]], "number"],
+      [">=", ["to-number", ["get", "speed_kmh"], 0], MIN_ARROW_KMH]],
+    layout: { "icon-image": "veh-arrow", "icon-rotate": ["get", "bearing"],
+      "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+      "icon-allow-overlap": true, "icon-ignore-placement": true,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 10, 0.3, 14, 0.6, 17, 0.85] },
+    paint: {
+      "icon-color": ["case", ["==", ["to-string", ["get", "route_id"]], ""], "#868e96",
+        ["==", ["get", "route_type"], 0], "#e8590c", ["==", ["get", "route_type"], 11], "#2f9e44", "#1971c2"],
+      "icon-halo-color": "#ffffff", "icon-halo-width": 1.5,
+      "icon-opacity": ["case", [">", ["coalesce", ["get", "age_s"], 0], 45], 0.45, 0.95] } });
   map.addLayer({ id: "veh-circle", type: "circle", source: "veh", paint: {
     "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3, 14, 7, 17, 10],
     "circle-color": ["case", ["==", ["to-string", ["get", "route_id"]], ""], "#868e96",
-      ["==", ["get", "route_type"], 0], "#e8590c", "#1971c2"],
+      ["==", ["get", "route_type"], 0], "#e8590c", ["==", ["get", "route_type"], 11], "#2f9e44", "#1971c2"],
     "circle-opacity": ["case", [">", ["coalesce", ["get", "age_s"], 0], 45], 0.45, 0.95],
     "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" } });
   const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: true });
@@ -92,19 +213,133 @@ map.on("load", () => {
       `<strong>Маршрут ${esc(p.route_name || "невідомий")}</strong>`,
       `Машина ${esc(p.vehicle_id)}`,
       p.speed_kmh != null && p.speed_kmh !== "null" ? `Швидкість ${p.speed_kmh} км/год` : "",
+      p.bearing != null && p.bearing !== "null" && Number(p.speed_kmh) >= MIN_ARROW_KMH
+        ? `Напрямок ${Math.round(p.bearing)}° (${compass(Number(p.bearing))})` : "",
       p.age_s != null && p.age_s !== "null" ? `Позиції ${p.age_s} с` : "",
       p.trip_known === "false" || p.trip_known === false ? "Рейсу немає в розкладі" : "",
     ].filter(Boolean);
-    popup.setLngLat(e.lngLat).setHTML(lines.join("<br>")).addTo(map);
+    popup.setLngLat(e.lngLat).setHTML(lines.join("<br>") + `<div class="eta">Прогноз прибуття: розраховується…</div>`).addTo(map);
+    showEta(popup, lines.join("<br>"), p.vehicle_id);
   });
+  map.on("click", "anom-line", (e) => {
+    const p = e.features[0].properties;
+    const lvl = p.level === "confirmed" ? "Аномалія" : "Підозра на аномалію";
+    const demo = (p.synthetic === true || p.synthetic === "true") ? "<br><em>штучні дані (демо)</em>" : "";
+    popup.setLngLat(e.lngLat).setHTML(
+      `<strong>${lvl}</strong><br>Маршрут ${esc(p.route_name)}, машина ${esc(p.vehicle_id)}<br>` +
+      `Відрізок проїхано за ${p.travel_s} с, звично ~${p.expected_s} с (z=${p.z})${demo}`).addTo(map);
+  });
+  map.on("click", "clu-line", (e) => {
+    const p = e.features[0].properties;
+    popup.setLngLat(e.lngLat).setHTML(
+      `<strong>Тип відрізка: ${esc(p.label)}</strong><br>Маршрут ${esc(p.route_name)}<br>` +
+      `Типова швидкість ≈ ${p.speed_kmh} км/год<br>У пік ≈ ${Math.round(p.peak_ratio * 100)}% від звичайної швидкості`).addTo(map);
+  });
+  map.on("mouseenter", "clu-line", () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", "clu-line", () => map.getCanvas().style.cursor = "");
+  map.on("mouseenter", "anom-line", () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", "anom-line", () => map.getCanvas().style.cursor = "");
   map.on("mouseenter", "veh-circle", () => map.getCanvas().style.cursor = "pointer");
   map.on("mouseleave", "veh-circle", () => map.getCanvas().style.cursor = "");
 
+  // «Що поруч»: клік по вільному місцю карти. Дані дає база PostGIS; без неї можливість вимкнена.
+  map.addSource("near", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+  map.addLayer({ id: "near-fill", type: "fill", source: "near",
+    paint: { "fill-color": "#1971c2", "fill-opacity": 0.08 } }, "veh-arrow");
+  map.addLayer({ id: "near-line", type: "line", source: "near",
+    paint: { "line-color": "#1971c2", "line-width": 1.5, "line-dasharray": [2, 2] } }, "veh-arrow");
+  let dbOk = false;
+  fetch("/api/db/info").then(r => { dbOk = r.ok; if (r.ok) $("near-hint").style.display = ""; }).catch(() => {});
+  map.on("click", async (e) => {
+    if (!dbOk) return;
+    const hit = map.queryRenderedFeatures(e.point, { layers: ["veh-circle", "anom-line", "clu-line", "bun-stops", "dis-fill"].filter((l) => map.getLayer(l)) });
+    if (hit.length) return;                       // клік по об'єкту обробляють його власні підказки
+    const { lng, lat } = e.lngLat;
+    await new Promise(res => setTimeout(res, 0));  // після того, як попередня підказка закриється власним кліком
+    map.getSource("near").setData(circlePolygon(lng, lat, NEAR_RADIUS_M));
+    popup.setLngLat(e.lngLat).setHTML("Пошук…").addTo(map);
+    try {
+      const r = await fetch(`/api/nearby?lat=${lat}&lon=${lng}&radius_m=${NEAR_RADIUS_M}&limit=8`);
+      if (!r.ok) throw new Error((await r.json()).detail || r.status);
+      popup.setHTML(nearbyHtml(await r.json()));
+    } catch (err) {
+      popup.setHTML("Не вдалося отримати дані: " + esc(String(err.message || err)));
+    }
+  });
+  popup.on("close", () => map.getSource("near").setData({ type: "FeatureCollection", features: [] }));
+
   loadRoutes();
+  loadSessions();
+  loadAnomInfo();
+  loadCluInfo();
+  loadCoverage();
+  loadBunching();
+  loadDistricts();
   poll();
   setInterval(poll, POLL_MS);
   setInterval(tickAge, 1000);
 });
+
+// Многокутник-коло навколо точки (радіус у метрах) для показу зони пошуку.
+function circlePolygon(lng, lat, r, n = 64) {
+  const dLat = r / 111320, dLng = r / (111320 * Math.cos(lat * Math.PI / 180)), ring = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * 2 * Math.PI;
+    ring.push([lng + dLng * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return { type: "Feature", properties: {}, geometry: { type: "Polygon", coordinates: [ring] } };
+}
+
+// Текст підказки «що поруч» з відповіді /api/nearby.
+function nearbyHtml(d) {
+  const kyiv = (iso) => new Date(iso).toLocaleString("uk-UA",
+    { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const parts = [`<strong>Поруч (до ${d.radius_m} м)</strong>`];
+  parts.push(d.stops.length
+    ? "Зупинки:<br>" + d.stops.slice(0, 5).map(s => `• ${esc(s.name || s.stop_id)}, ${Math.round(s.distance_m)} м`).join("<br>")
+    : "Зупинок немає");
+  if (d.routes.length) parts.push("Маршрути: " + d.routes.map(r => esc(r.name)).join(", "));
+  if (d.anomalies.length) {
+    parts.push("Аномалії:<br>" + d.anomalies.slice(0, 3).map(a =>
+      `• ${esc(a.route_name)}, ${kyiv(a.t_from)}: ${a.travel_s} с замість ~${a.expected_s} с` +
+      (a.is_synthetic ? " (штучні)" : "")).join("<br>"));
+  }
+  return parts.join("<br>");
+}
+
+// Прогноз прибуття на наступні зупинки для машини: розклад проти моделі (з /api/eta).
+const kyivTime = new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function minutes(sec) {
+  const m = Math.round(sec / 60);
+  return (m > 0 ? "+" : "") + m + " хв";
+}
+async function showEta(popup, head, vehicleId) {
+  popup.etaFor = vehicleId;                    // відповідь для іншої машини, на яку вже клікнули, ігнорується
+  let html;
+  try {
+    const q = mode === "replay" && cur ? `?ts=${currentT()}` : "";
+    const r = await fetch(`/api/eta/${encodeURIComponent(vehicleId)}${q}`);
+    const d = await r.json();
+    if (!d.available) {
+      html = `<div class="eta">Прогноз прибуття недоступний: ${esc(d.reason || d.error || "помилка")}</div>`;
+    } else {
+      const rows = d.stops.map((s) => {
+        const cls = s.delta_s > 120 ? "late" : s.delta_s < -120 ? "early" : "";
+        return `<tr><td>${esc(s.name)}</td><td>${kyivTime.format(new Date(s.scheduled_ts * 1000)).slice(0, 5)}</td>` +
+               `<td>${kyivTime.format(new Date(s.eta_ts * 1000)).slice(0, 5)}</td><td class="${cls}">${minutes(s.delta_s)}</td></tr>`;
+      }).join("");
+      html = `<div class="eta"><b>Прибуття на наступні зупинки</b><br>` +
+        `Запізнення зараз: ${minutes(d.delay_s)}` +
+        `<table><tr><th>Зупинка</th><th>за розкладом</th><th>прогноз</th><th>різниця</th></tr>${rows}</table>` +
+        (d.history && d.history.used ? `<em style="color:#2b8a3e">враховано історію рейсу: ${d.history.known_segments_before} попередніх відрізків</em>`
+          : "<em>історії рейсу замало (знімків колектора немає): прогноз грубіший</em>") +
+        (d.model.synthetic ? "<em>модель навчена на штучних даних (демо)</em>" : "") + `</div>`;
+    }
+  } catch (_) {
+    html = `<div class="eta">Прогноз прибуття недоступний</div>`;
+  }
+  if (popup.isOpen() && popup.etaFor === vehicleId) { popup.setMaxWidth("360px"); popup.setHTML(head + html); }
+}
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -114,8 +349,8 @@ async function loadRoutes() {
   try {
     const r = await fetch("/api/routes"); const j = await r.json();
     const sel = $("route");
-    const groups = { 0: "Трамваї", 3: "Автобуси" };
-    for (const type of [0, 3]) {
+    const groups = { 0: "Трамваї", 11: "Тролейбуси", 3: "Автобуси" };
+    for (const type of [0, 11, 3]) {
       const og = document.createElement("optgroup"); og.label = groups[type];
       j.routes.filter((x) => x.type === type).forEach((x) => {
         const o = document.createElement("option"); o.value = x.route_id; o.textContent = x.name; og.appendChild(o);
@@ -127,8 +362,9 @@ async function loadRoutes() {
 
 $("route").addEventListener("change", async (e) => {
   selected = e.target.value;
+  applyCluFilter();
   const src = map.getSource("route");
-  if (!selected) { src.setData({ type: "FeatureCollection", features: [] }); poll(); return; }
+  if (!selected) { src.setData({ type: "FeatureCollection", features: [] }); refresh(); return; }
   try {
     const r = await fetch(`/api/routes/${encodeURIComponent(selected)}/shapes`);
     if (!r.ok) throw new Error();
@@ -137,10 +373,11 @@ $("route").addEventListener("change", async (e) => {
     const b = xs.reduce((a, c) => a.extend(c), new maplibregl.LngLatBounds(xs[0], xs[0]));
     map.fitBounds(b, { padding: 60, maxZoom: 15 });
   } catch (_) { src.setData({ type: "FeatureCollection", features: [] }); }
-  poll();
+  refresh();
 });
 
 async function poll() {
+  if (mode !== "live") return;
   try {
     const r = await fetch("/api/vehicles");
     const j = await r.json();
@@ -152,6 +389,7 @@ async function poll() {
     $("count").className = "pill";
     $("banner").style.display = "none";
     window._meta = j.meta; tickAge();
+    showAnomalies(Date.now() / 1000);
   } catch (e) {
     $("banner").style.display = "block";
     $("banner").textContent = "Не вдалося отримати дані: " + e.message;
@@ -159,6 +397,7 @@ async function poll() {
 }
 
 function tickAge() {
+  if (mode !== "live") return;
   const m = window._meta; if (!m) return;
   const base = m.snapshot_age_s ?? m.feed_age_s ?? 0;
   const age = Math.round(base + (Date.now() - lastGood) / 1000);
@@ -167,6 +406,280 @@ function tickAge() {
   el.textContent = `дані ${age} с тому · ${src}`;
   el.className = "pill " + (age <= 30 ? "ok" : age <= 120 ? "warn" : "bad");
 }
+
+
+// ------------------------------------------------------------ типи відрізків (кластери)
+let cluInfo = { available: false }, cluLoaded = false;
+function cluColor(sev, n) {
+  const a = [151, 117, 250], b = [43, 27, 107];            // від світло-фіолетового до темного
+  const t = n > 1 ? sev / (n - 1) : 0;
+  return "#" + a.map((v, i) => Math.round(v + (b[i] - v) * t).toString(16).padStart(2, "0")).join("");
+}
+async function loadCluInfo() {
+  try {
+    cluInfo = await (await fetch("/api/clusters/info")).json();
+    if (!cluInfo.available) return;
+    $("clu-wrap").style.display = "";
+    const expr = ["match", ["get", "severity"]];
+    cluInfo.clusters.forEach((c) => expr.push(c.severity, cluColor(c.severity, cluInfo.n_clusters)));
+    expr.push("#7048e8");
+    map.setPaintProperty("clu-line", "line-color", expr);
+    const rows = cluInfo.clusters.map((c) =>
+      `<div><span class="sw" style="background:${cluColor(c.severity, cluInfo.n_clusters)}"></span>${esc(c.label)} (${c.count})</div>`).join("");
+    $("clu-legend").innerHTML = "<b>Типи відрізків за добовим профілем</b>" + rows +
+      (cluInfo.synthetic ? "<em>штучні дані (демо)</em>" : "");
+  } catch (_) { cluInfo = { available: false }; }
+}
+function applyCluFilter() {
+  if (!map.getLayer("clu-line")) return;
+  const f = selected ? ["==", ["get", "route_id"], selected] : null;
+  map.setFilter("clu-line", f); map.setFilter("clu-halo", f);
+}
+$("clu-on").addEventListener("change", async (e) => {
+  const on = e.target.checked;
+  if (on && !cluLoaded) {
+    try { map.getSource("clu").setData(await (await fetch("/api/clusters")).json()); cluLoaded = true; }
+    catch (_) { e.target.checked = false; return; }
+  }
+  const vis = on ? "visible" : "none";
+  map.setLayoutProperty("clu-line", "visibility", vis); map.setLayoutProperty("clu-halo", "visibility", vis);
+  $("clu-legend").style.display = on ? "block" : "none";
+  applyCluFilter();
+});
+
+// ------------------------------------------------------------ покриття території
+const COV_LAYERS = { boundary: ["cov-boundary"], zone500: ["cov-z500", "cov-z500-line"], zone300: ["cov-z300"],
+                     grid: ["cov-grid"], stops: ["cov-stops"] };
+let covData = null, covGridLoaded = false;
+function covSetup(layers) {
+  const empty = { type: "FeatureCollection", features: [] };
+  const feat = (g) => ({ type: "FeatureCollection", features: [{ type: "Feature", geometry: g, properties: {} }] });
+  const before = "route-line", hide = { layout: { visibility: "none" } };
+  map.addSource("cov-b", { type: "geojson", data: feat(layers.boundary) });
+  map.addSource("cov-500", { type: "geojson", data: feat(layers.zones["500"] || layers.boundary) });
+  map.addSource("cov-300", { type: "geojson", data: feat(layers.zones["300"] || layers.boundary) });
+  map.addSource("cov-g", { type: "geojson", data: empty });
+  map.addSource("cov-s", { type: "geojson", data: layers.stops });
+  map.addLayer({ id: "cov-z500", type: "fill", source: "cov-500", ...hide,
+    paint: { "fill-color": "#74c0fc", "fill-opacity": 0.35 } }, before);
+  map.addLayer({ id: "cov-z500-line", type: "line", source: "cov-500", ...hide,
+    paint: { "line-color": "#1c7ed6", "line-width": 1 } }, before);
+  map.addLayer({ id: "cov-z300", type: "fill", source: "cov-300", ...hide,
+    paint: { "fill-color": "#2f9e44", "fill-opacity": 0.35 } }, before);
+  map.addLayer({ id: "cov-grid", type: "fill", source: "cov-g", ...hide,
+    paint: { "fill-opacity": 0.5, "fill-color": ["match", ["get", "cls"], "≤300", "#2f9e44", "300–500", "#f08c00", "#e03131"] } }, before);
+  map.addLayer({ id: "cov-boundary", type: "line", source: "cov-b", ...hide,
+    paint: { "line-color": "#1b1f24", "line-width": 2.5, "line-dasharray": [3, 2] } }, before);
+  map.addLayer({ id: "cov-stops", type: "circle", source: "cov-s", ...hide,
+    paint: { "circle-radius": 3.5, "circle-stroke-width": 1, "circle-stroke-color": "#fff",
+             "circle-color": ["case", ["get", "inside"], "#1971c2", "#e03131"] } }, before);
+}
+async function loadCoverage() {
+  try {
+    const r = await fetch("/api/analytics/coverage/layers");
+    if (!r.ok) return;
+    covData = await r.json();
+    covSetup(covData);
+    let note = "";
+    try {
+      const sm = (await (await fetch("/api/analytics/coverage")).json()).summary;
+      const out = sm.n_stops - Math.round(sm.stops_inside_share * sm.n_stops);
+      note = `Територія ${sm.territory_km2} км²; за межею ${out} із ${sm.n_stops} зупинок.` +
+             (sm.territory_source === "hull" ? " Межі міста немає: взято оболонку зупинок." : "");
+    } catch (_) {}
+    $("cov-note").textContent = note;
+    $("cov-rows").style.display = "block";
+    $("cov-panel").style.display = "block";
+  } catch (_) {}
+}
+// Скупчення машин: кружечки на зупинках, колір за часткою інтервалів, що були скупченнями (/api/analytics/bunching).
+async function loadBunching() {
+  try {
+    const r = await fetch("/api/analytics/bunching/stops");
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!data.features.length) return;
+    map.addSource("bun", { type: "geojson", data });
+    map.addLayer({ id: "bun-stops", type: "circle", source: "bun", layout: { visibility: "none" },
+      paint: { "circle-radius": ["interpolate", ["linear"], ["get", "n_headways"], 10, 4, 200, 9],
+               "circle-color": ["interpolate", ["linear"], ["get", "bunch_share"],
+                                0, "#ffe066", 0.1, "#f08c00", 0.25, "#e03131", 0.4, "#862e9c"],
+               "circle-stroke-width": 1, "circle-stroke-color": "#fff", "circle-opacity": 0.9 } });
+    const bunPopup = new maplibregl.Popup({ closeButton: false, closeOnClick: true });
+    map.on("click", "bun-stops", (e) => {
+      const p = e.features[0].properties;
+      bunPopup.setLngLat(e.lngLat).setHTML(
+        `<strong>${esc(p.name || p.stop_id)}</strong><br>Скупчень: ${Math.round(100 * p.bunch_share)}% з ${p.n_headways} інтервалів` +
+        `<br>Провалів у русі: ${Math.round(100 * p.gap_share)}% (оцінка зверху)` +
+        (p.top_routes ? `<br>Маршрути: ${esc(p.top_routes)}` : "")).addTo(map);
+    });
+    try {
+      const sm = await (await fetch("/api/analytics/bunching/summary")).json();
+      $("bun-note").textContent = `Скупчення: ${(100 * sm.bunch_share).toFixed(1)}% інтервалів між машинами ` +
+        `(менше ${Math.round(100 * sm.bunch_ratio)}% розкладового).` + (sm.synthetic ? " Дані штучні (демо)." : "");
+    } catch (_) {}
+    $("bun-rows").style.display = "block";
+    $("cov-panel").style.display = "block";
+  } catch (_) {}
+}
+async function loadDistricts() {
+  try {
+    const r = await fetch("/api/analytics/districts/layers");
+    if (!r.ok) return;
+    const data = await r.json();
+    if (!data.features.length) return;
+    const before = map.getLayer("route-line") ? "route-line" : undefined;
+    map.addSource("dis", { type: "geojson", data });
+    map.addLayer({ id: "dis-fill", type: "fill", source: "dis", layout: { visibility: "none" },
+      paint: { "fill-color": ["case", ["==", ["get", "problem_index"], null], "#adb5bd",
+                 ["interpolate", ["linear"], ["coalesce", ["get", "problem_index"], 0], 0, "#ffe8cc", 50, "#f08c00", 100, "#c92a2a"]],
+               "fill-opacity": 0.45 } }, before);
+    map.addLayer({ id: "dis-line", type: "line", source: "dis", layout: { visibility: "none" },
+      paint: { "line-color": "#1b1f24", "line-width": 1.5 } }, before);
+    const popup = new maplibregl.Popup({ closeButton: false, closeOnClick: true });
+    map.on("click", "dis-fill", (e) => {
+      const p = e.features[0].properties, f = (v, d = 0) => (v === null || v === undefined || v === "null") ? "—" : Number(v).toFixed(d);
+      popup.setLngLat(e.lngLat).setHTML(`<strong>${esc(p.district)}</strong><br>Індекс проблемності: ${f(p.problem_index)}` +
+        `<br>Головна проблема: ${esc(p.main_issue && p.main_issue !== "null" ? p.main_issue : "виражених відхилень немає")}` +
+        `<br>Швидкість: ${f(p.speed_kmh, 1)} км/год · падіння в пік: ${f(p.peak_drop_pct)}%` +
+        `<br>Зупинок: ${f(p.n_stops)} (${f(p.stops_per_km2, 1)} на км²)`).addTo(map);
+    });
+    $("dis-note").textContent = "Індекс порівнює райони між собою (0 — найкращий, 100 — найгірший)." +
+      (data.features.some((x) => x.properties.problem_index !== null) ? "" : " Даних для індексу ще замало.");
+    $("dis-rows").style.display = "block";
+    $("cov-panel").style.display = "block";
+  } catch (_) {}
+}
+$("dis-on").addEventListener("change", (e) => {
+  ["dis-fill", "dis-line"].forEach((id) => map.getLayer(id) && map.setLayoutProperty(id, "visibility", e.target.checked ? "visible" : "none"));
+});
+$("bun-on").addEventListener("change", (e) => {
+  map.setLayoutProperty("bun-stops", "visibility", e.target.checked ? "visible" : "none");
+});
+document.querySelectorAll("#cov-panel input[data-cov]").forEach((box) => box.addEventListener("change", async (e) => {
+  const key = e.target.dataset.cov, on = e.target.checked;
+  if (key === "grid" && on && !covGridLoaded) {
+    try { map.getSource("cov-g").setData(await (await fetch("/api/analytics/coverage/grid")).json()); covGridLoaded = true; }
+    catch (_) { e.target.checked = false; return; }
+  }
+  COV_LAYERS[key].forEach((id) => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
+}));
+
+// ------------------------------------------------------------ аномалії
+let anomInfo = { available: false };
+async function loadAnomInfo() {
+  try {
+    anomInfo = await (await fetch("/api/anomalies/info")).json();
+    $("anom-wrap").style.display = anomInfo.available ? "" : "none";
+    $("anom-demo").style.display = anomInfo.synthetic ? "" : "none";
+  } catch (_) { anomInfo = { available: false }; }
+}
+async function showAnomalies(ts) {
+  if (!anomInfo.available) return;
+  const empty = { type: "FeatureCollection", features: [] };
+  if (!$("anom-on").checked) { map.getSource("anom").setData(empty); $("anom-count").textContent = "0"; return; }
+  // Аномалії обчислюються за накопичені дні, тому «наживо» їх немає, якщо файл не покриває поточний час.
+  if (mode === "live" && (ts > anomInfo.to + 3600 || ts < anomInfo.from)) {
+    map.getSource("anom").setData(empty);
+    $("anom-count").textContent = "лише у відтворенні";
+    return;
+  }
+  try {
+    const j = await (await fetch(`/api/anomalies?ts=${ts}`)).json();
+    let feats = j.features;
+    if (selected) feats = feats.filter((f) => f.properties.route_id === selected);
+    map.getSource("anom").setData({ type: "FeatureCollection", features: feats });
+    $("anom-count").textContent = String(feats.length);
+  } catch (_) { /* карта працює і без аномалій */ }
+}
+$("anom-on").addEventListener("change", () => showAnomalies(mode === "live" ? Date.now() / 1000 : currentT()));
+
+// ------------------------------------------------------------ відтворення
+const fmt = new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const fmtHM = new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit", hour12: false });
+const fmtDM = new Intl.DateTimeFormat("uk-UA", { timeZone: "Europe/Kyiv", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+let sessions = [], cur = null, playTimer = null, seq = 0, sliderTimer = null;
+
+function render(j) {
+  const feats = selected ? j.features.filter((f) => f.properties.route_id === selected) : j.features;
+  map.getSource("veh").setData({ type: "FeatureCollection", features: feats });
+  return feats.length;
+}
+
+async function loadSessions() {
+  try {
+    const r = await fetch("/api/replay/sessions"); const j = await r.json();
+    sessions = j.sessions.slice().reverse();          // найновіші зверху
+    const sel = $("session"); sel.innerHTML = "";
+    sessions.forEach((s, i) => {
+      const o = document.createElement("option"); o.value = i;
+      const mins = Math.round((s.end - s.start) / 60);
+      o.textContent = `${fmtDM.format(new Date(s.start * 1000))} – ${fmtHM.format(new Date(s.end * 1000))} (${mins} хв)`;
+      sel.appendChild(o);
+    });
+    if (!sessions.length) { $("m-replay").disabled = true; $("m-replay").title = "Колектор ще не зберіг жодного проміжку даних"; }
+    else pickSession(0);
+  } catch (_) { $("m-replay").disabled = true; }
+}
+
+function pickSession(i) {
+  cur = sessions[i];
+  const sl = $("slider");
+  sl.max = cur.end - cur.start; sl.value = 0;
+  $("rtime").textContent = fmt.format(new Date(cur.start * 1000)) + " (Київ)";
+}
+
+function stopPlay() { if (playTimer) { clearInterval(playTimer); playTimer = null; } $("play").textContent = "▶ Грати"; }
+
+async function replayAt(t) {
+  const my = ++seq;
+  $("rtime").textContent = fmt.format(new Date(t * 1000)) + " (Київ)";
+  try {
+    const r = await fetch(`/api/replay/vehicles?ts=${t}`);
+    const j = await r.json();
+    if (my !== seq) return;                               // прийшла відповідь на застарілий запит
+    if (!r.ok) throw new Error(j.error || r.status);
+    const n = render(j);
+    showAnomalies(t);
+    const el = $("count");
+    if (j.meta.no_data) { el.textContent = "немає даних у цей момент"; el.className = "pill warn"; }
+    else { el.textContent = `${n} машин`; el.className = "pill"; }
+    $("banner").style.display = "none";
+  } catch (e) {
+    $("banner").style.display = "block"; $("banner").textContent = "Не вдалося отримати дані: " + e.message;
+  }
+}
+
+function currentT() { return cur.start + Number($("slider").value); }
+function refresh() { if (mode === "live") poll(); else if (cur) replayAt(currentT()); }
+
+function setMode(m) {
+  if (m === mode) return;
+  mode = m; stopPlay();
+  $("m-live").classList.toggle("on", m === "live");
+  $("m-replay").classList.toggle("on", m === "replay");
+  $("replaybar").style.display = m === "replay" ? "flex" : "none";
+  if (m === "live") { $("age").style.display = ""; poll(); }
+  else { $("age").style.display = "none"; if (cur) replayAt(currentT()); }
+}
+
+$("m-live").addEventListener("click", () => setMode("live"));
+$("m-replay").addEventListener("click", () => setMode("replay"));
+$("session").addEventListener("change", (e) => { stopPlay(); pickSession(Number(e.target.value)); replayAt(currentT()); });
+$("slider").addEventListener("input", () => { clearTimeout(sliderTimer); sliderTimer = setTimeout(() => replayAt(currentT()), 60); });
+$("play").addEventListener("click", () => {
+  if (playTimer) { stopPlay(); return; }
+  const sl = $("slider");
+  if (Number(sl.value) >= Number(sl.max)) sl.value = 0;
+  $("play").textContent = "⏸ Пауза";
+  playTimer = setInterval(() => {
+    const speed = Number($("speed").value);
+    const next = Number(sl.value) + speed;
+    if (next >= Number(sl.max)) { sl.value = sl.max; replayAt(currentT()); stopPlay(); return; }
+    sl.value = next; replayAt(currentT());
+  }, 1000);
+});
 </script>
 </body>
 </html>

@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Одна команда замість п'яти: обробка накопичених даних від сирих знімків до базових прогнозів.
+"""Щоденна обробка накопичених даних: від сирих знімків до базових прогнозів.
 
-Кроки по черзі (зупиняється на першій помилці):
-  1. (за бажанням, --with-static) оновити розклад;
-  2. позиції:        processing/build_positions.py
-  3. зіставлення:    processing/match_to_shapes.py
-  4. зупинки:        processing/build_shape_stops.py   (лише якщо змінився розклад)
-  5. час проїзду:    processing/build_segment_times.py
-  6. таблиця ознак:  processing/build_dataset.py
-  7. базові прогнози: modeling/baselines.py
+Етапи виконуються послідовно, на першій помилці виконання зупиняється:
+  1. (за вибором) оновлення розкладу; перевірка якості розкладу scripts/validate_gtfs.py
+     (за наявності помилок обробка зупиняється; --skip-validation вимикає перевірку);
+  2. позиції            processing/build_positions.py
+  3. зіставлення        processing/match_to_shapes.py
+  4. зупинки на лініях  processing/build_shape_stops.py (лише за зміни розкладу)
+  5. час проїзду        processing/build_segment_times.py
+  6. таблиця ознак      processing/build_dataset.py
+  7. базові прогнози    modeling/baselines.py
+  8. аналіз мережі      analytics/network_stats.py, coverage.py, speed_analysis.py, bunching.py;
+                        додатково (не зупиняють решту): punctuality.py, load_profile.py, districts.py
+                        (межа міста береться з <data>/boundary.geojson, райони з <data>/districts.geojson,
+                        якщо ці файли є)
 
-Перед стартом перевіряє, чи колектор живий (data/health.json): якщо останній успішний
-знімок старіший за 10 хвилин, попереджає. Колектор цей скрипт не зупиняє й не запускає.
-
-Запуск:
-    python run_daily.py
-    python run_daily.py --with-static      # спершу оновити розклад
-    python run_daily.py --force            # перебудувати й завершені дні
-    python run_daily.py --skip-baselines   # без останнього кроку
+Перед обробкою перевіряється, чи колектор живий (data/health.json): якщо останній успішний
+знімок старший за 10 хвилин, виводиться попередження. Сам колектор не керується цим файлом.
 """
 from __future__ import annotations
 
@@ -63,13 +62,13 @@ def static_version(data: Path) -> str | None:
     return versions[-1]["file"] if versions else None
 
 
-def run(title: str, cmd: list[str]) -> bool:
+def run(title: str, cmd: list[str], fatal: bool = True) -> bool:
     print(f"\n=== {title} ===")
     started = time.time()
     code = subprocess.call([sys.executable, *cmd], cwd=ROOT)
     took = time.time() - started
     if code != 0:
-        print(f"\nКрок «{title}» завершився з помилкою (код {code}). Зупиняюсь.")
+        print(f"\nКрок «{title}» завершився з помилкою (код {code})." + (" Зупиняюсь." if fatal else ""))
         return False
     print(f"--- готово за {took:.0f} с ---")
     return True
@@ -81,6 +80,8 @@ def main() -> int:
     ap.add_argument("--with-static", action="store_true", help="спершу оновити розклад")
     ap.add_argument("--force", action="store_true", help="перебудувати й завершені дні")
     ap.add_argument("--skip-baselines", action="store_true")
+    ap.add_argument("--skip-analytics", action="store_true")
+    ap.add_argument("--skip-validation", action="store_true", help="не перевіряти якість розкладу GTFS")
     args = ap.parse_args()
     data = ROOT / args.data if not Path(args.data).is_absolute() else Path(args.data)
     d = ["--data", args.data]
@@ -94,7 +95,10 @@ def main() -> int:
     shape_stops = data / "parquet" / "static" / "shape_stops.parquet"
     stops_stale = (not shape_stops.exists()) or (before != after)
 
-    steps = [
+    steps = []
+    if not args.skip_validation:
+        steps.append(("Перевірка розкладу GTFS", ["scripts/validate_gtfs.py", *d, "--gate"]))
+    steps += [
         ("Позиції з сирих знімків", ["processing/build_positions.py", *d, *force]),
         ("Зіставлення з маршрутами", ["processing/match_to_shapes.py", *d, *force]),
     ]
@@ -107,10 +111,33 @@ def main() -> int:
     if not args.skip_baselines:
         steps.append(("Базові прогнози", ["modeling/baselines.py", *d]))
 
+    if not args.skip_analytics:
+        coverage = ["analytics/coverage.py", *d]
+        for flag, name in (("--boundary", "boundary.geojson"), ("--districts", "districts.geojson")):
+            if (data / name).exists():
+                coverage += [flag, str(data / name)]
+        steps += [
+            ("Статистика маршрутів і зупинок", ["analytics/network_stats.py", *d]),
+            ("Покриття території", coverage),
+            ("Аналіз фактичних швидкостей", ["analytics/speed_analysis.py", *d]),
+            ("Скупчення машин і інтервали руху", ["analytics/bunching.py", *d]),
+        ]
+
+    # Додаткові кроки: їхня невдача (наприклад, замало днів даних) не зупиняє решту розрахунків.
+    optional: list = []
+    if not args.skip_analytics:
+        optional += [("Пунктуальність відносно розкладу", ["analytics/punctuality.py", *d]),
+                     ("Завантаженість за годинами доби", ["analytics/load_profile.py", *d])]
+        if (data / "districts.geojson").exists():
+            optional.append(("Проблемність районів", ["analytics/districts.py", *d]))
+
     total = time.time()
     for title, cmd in steps:
         if not run(title, cmd):
             return 1
+    for title, cmd in optional:
+        if not run(title, cmd, fatal=False):
+            print(f"   (крок «{title}» пропущено: див. повідомлення вище; решта результатів збережена)")
     print(f"\nУсе готово за {time.time() - total:.0f} с.")
     return 0
 

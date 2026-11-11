@@ -1,0 +1,63 @@
+{
+  "synthetic": true,
+  "segments": {
+    "objects": 4096,
+    "features": [
+      "wd_night",
+      "wd_morning_peak",
+      "wd_day",
+      "wd_evening_peak",
+      "wd_evening",
+      "weekend",
+      "level"
+    ],
+    "kmeans": {
+      "clusters": 3,
+      "noise_share": 0.0,
+      "silhouette": 0.297,
+      "davies_bouldin": 1.265,
+      "stability_ari": 0.994,
+      "params": {
+        "k": 3
+      },
+      "ari_truth": 0.81
+    },
+    "dbscan": {
+      "clusters": 2,
+      "noise_share": 0.13,
+      "silhouette": 0.188,
+      "davies_bouldin": 0.815,
+      "stability_ari": 0.724,
+      "params": {
+        "eps": 0.9,
+        "min_samples": 5
+      },
+      "ari_truth": 0.065
+    }
+  },
+  "routes": {
+    "objects": 72,
+    "features": [
+      "wd_night",
+      "wd_morning_peak",
+      "wd_day",
+      "wd_evening_peak",
+      "wd_evening",
+      "weekend",
+      "level"
+    ],
+    "kmeans": {
+      "clusters": 3,
+      "noise_share": 0.0,
+      "silhouette": 0.209,
+      "davies_bouldin": 1.456,
+      "stability_ari": 0.628,
+      "params": {
+        "k": 3
+      }
+    },
+    "dbscan": {
+      "found": false
+    }
+  }
+}

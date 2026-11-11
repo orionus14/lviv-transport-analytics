@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Львів: аналітика транспорту</title>
+<style>
+  :root { --bg:#ffffff; --card:#f6f8fa; --fg:#1b1f24; --muted:#5b6570; --line:#d8dde3; --accent:#1f6feb;
+          --c1:#1f6feb; --c2:#e8590c; --c3:#2f9e44; --c4:#862e9c;
+          --ok:#1a7f37; --warn:#b26a00; --bad:#c62828; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161b22; --card:#1d242d; --fg:#e6edf3; --muted:#9aa5b1; --line:#2d3540; --accent:#58a6ff;
+            --c1:#58a6ff; --c2:#ff922b; --c3:#51cf66; --c4:#cc5de8;
+            --ok:#3fb950; --warn:#e3a008; --bad:#f85149; }
+  }
+  * { box-sizing:border-box; }
+  html, body { margin:0; background:var(--bg); color:var(--fg);
+    font:14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header a { color:var(--accent); text-decoration:none; }
+  nav { display:flex; flex-wrap:wrap; gap:4px; padding:8px 16px 0; border-bottom:1px solid var(--line); }
+  nav button { font:inherit; background:none; color:var(--muted); border:0; border-bottom:2px solid transparent;
+    padding:6px 12px; cursor:pointer; }
+  nav button.on { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
+  main { padding:16px; max-width:1200px; margin:0 auto; }
+  h2 { font-size:15px; margin:20px 0 8px; }
+  h2:first-child { margin-top:0; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .tile b { display:block; font-size:22px; font-weight:600; }
+  .tile span { color:var(--muted); font-size:12px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px; }
+  .box { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .box h3 { margin:0 0 8px; font-size:13px; font-weight:600; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { padding:4px 8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th:first-child, td:first-child, td.l, th.l { text-align:left; }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--card); }
+  th.s { cursor:pointer; }
+  tr.click { cursor:pointer; } tr.click:hover td { background:rgba(127,127,127,.12); }
+  .scroll { max-height:420px; overflow:auto; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; margin-bottom:10px; }
+  select, input[type=search] { font:inherit; padding:4px 8px; background:var(--bg); color:var(--fg);
+    border:1px solid var(--line); border-radius:6px; }
+  .pill { padding:1px 9px; border-radius:999px; border:1px solid var(--line); color:var(--muted); font-size:12px; }
+  .pill.warn { color:var(--warn); border-color:var(--warn); }
+  .pill.bad { color:var(--bad); border-color:var(--bad); }
+  .pill.ok { color:var(--ok); border-color:var(--ok); }
+  .note { color:var(--muted); font-size:12px; margin:6px 0; }
+  .empty { padding:14px; border:1px dashed var(--line); border-radius:8px; color:var(--muted); }
+  code { background:var(--card); padding:1px 5px; border-radius:4px; border:1px solid var(--line); }
+  svg text { fill:var(--muted); font-size:11px; }
+  svg .ax { stroke:var(--line); }
+  .legend { display:flex; gap:12px; font-size:12px; color:var(--muted); margin-top:4px; flex-wrap:wrap; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Аналітика транспорту Львова</h1>
+  <a href="/">← карта</a>
+  <span id="syn" class="pill warn" style="display:none">частина результатів отримана на штучних даних</span>
+</header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? "—" : Number(v).toLocaleString("uk-UA", {maximumFractionDigits: d, minimumFractionDigits: 0});
+const pct = (v, d = 0) => (v === null || v === undefined) ? "—" : num(v * 100, d) + "%";
+const DAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"];
+const SYN = '<span class="pill warn" title="Результат отримано на штучних даних">штучні дані</span>';
+const cache = {};
+let anySynthetic = false;
+
+async function api(url) {
+  if (cache[url]) return cache[url];
+  const r = await fetch(url);
+  if (!r.ok) {
+    let hint = "";
+    try { hint = (await r.json()).detail || ""; } catch (e) { /* відповідь без тіла */ }
+    throw new Error(hint || ("помилка " + r.status));
+  }
+  return (cache[url] = await r.json());
+}
+function missing(e) { return `<div class="empty">Немає даних. ${esc(e.message)}</div>`; }
+function markSynthetic(flag) { if (flag) { anySynthetic = true; $("syn").style.display = ""; } }
+
+/* ------------------------------------------------------------ графіки (SVG без бібліотек) */
+function niceMax(v) {
+  // Верхня межа осі, кратна «круглому» кроку, щоб підписи були зрозумілими.
+  if (!(v > 0)) return 1;
+  const raw = v * 1.05 / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw);
+  return step * 4;
+}
+
+function lineChart(series, opt = {}) {
+  // series: [{name,color,pts:[[x,y],...]}]; x — число (година або день)
+  const W = 460, H = 220, L = 38, R = 10, T = 10, B = 26;
+  const all = series.flatMap((s) => s.pts.filter((p) => p[1] !== null));
+  if (!all.length) return '<div class="empty">Недостатньо даних для графіка.</div>';
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = 0, y1 = niceMax(Math.max(...ys));
+  const X = (x) => L + (x1 === x0 ? 0 : (x - x0) / (x1 - x0)) * (W - L - R);
+  const Y = (y) => H - B - (y - y0) / (y1 - y0) * (H - T - B);
+  let g = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = y0 + (y1 - y0) * i / 4;
+    g += `<line class="ax" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L - 4}" y="${Y(v) + 4}" text-anchor="end">${num(v, 0)}</text>`;
+  }
+  const step = opt.xstep || Math.max(1, Math.ceil((x1 - x0 + 1) / 8));
+  for (let x = x0; x <= x1; x += step) {
+    g += `<text x="${X(x)}" y="${H - 8}" text-anchor="middle">${opt.xlabel ? opt.xlabel(x) : x}</text>`;
+  }
+  for (const s of series) {
+    const pts = s.pts.filter((p) => p[1] !== null);
+    const d = pts.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(" ");
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2"/>`;
+    if (pts.length < 30) g += pts.map((p) => `<circle cx="${X(p[0])}" cy="${Y(p[1])}" r="2.5" fill="${s.color}"><title>${esc(s.name)}: ${num(p[1], 1)}</title></circle>`).join("");
+  }
+  const leg = series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>` : "";
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(opt.label || "графік")}">${g}</svg>${leg}`;
+}
+
+function barChart(rows, opt = {}) {
+  // rows: [{label,value,color?,note?}]; горизонтальні стовпці
+  if (!rows.length) return '<div class="empty">Недостатньо даних для графіка.</div>';
+  const W = 460, rowH = 22, L = opt.left || 130, R = 60, H = rows.length * rowH + 6;
+  const max = opt.max || Math.max(...rows.map((r) => r.value || 0)) || 1;
+  const body = rows.map((r, i) => {
+    const w = Math.max(0, (r.value || 0) / max * (W - L - R)), y = i * rowH + 3;
+    return `<text x="${L - 6}" y="${y + 14}" text-anchor="end">${esc(r.label)}</text>` +
+      `<rect x="${L}" y="${y + 2}" width="${w}" height="${rowH - 6}" rx="3" fill="${r.color || "var(--c1)"}"><title>${esc(r.label)}: ${num(r.value, 3)}</title></rect>` +
+      `<text x="${L + w + 5}" y="${y + 14}">${esc(r.text ?? num(r.value, opt.digits ?? 1))}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(opt.label || "діаграма")}">${body}</svg>`;
+}
+
+function table(cols, rows, opt = {}) {
+  // cols: [{k,t,f?,l?}]
+  const head = cols.map((c) => `<th class="${c.l ? "l" : ""}">${esc(c.t)}</th>`).join("");
+  const body = rows.map((r, i) => `<tr class="${opt.click ? "click" : ""}" data-i="${i}">` +
+    cols.map((c) => `<td class="${c.l ? "l" : ""}">${c.f ? c.f(r[c.k], r) : esc(r[c.k] ?? "—")}</td>`).join("") + "</tr>").join("");
+  return `<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+const tile = (v, t) => `<div class="tile"><b>${v}</b><span>${esc(t)}</span></div>`;
+
+/* ------------------------------------------------------------ вкладки */
+const TABS = {
+  network: ["Мережа", viewNetwork], routes: ["Маршрути", viewRoutes], nodes: ["Вузли", viewNodes],
+  speeds: ["Швидкості", viewSpeeds], punctuality: ["Пунктуальність", viewPunctuality], peaks: ["Піки", viewPeaks],
+  districts: ["Райони", viewDistricts], bunching: ["Скупчення", viewBunching],
+  models: ["Моделі", viewModels], quality: ["Якість даних", viewQuality],
+};
+
+function buildTabs() {
+  $("tabs").innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-t="${k}">${v[0]}</button>`).join("");
+  $("tabs").onclick = (e) => { const t = e.target.dataset.t; if (t) { location.hash = t; } };
+}
+let renderChain = Promise.resolve(), renderWanted = 0;
+function show() {
+  // Показ вкладок виконується по черзі: швидке перемикання не змішує вміст двох вкладок.
+  const my = ++renderWanted;
+  renderChain = renderChain.then(async () => {
+    if (my !== renderWanted) return;                       // з'явився новіший запит, цей пропускається
+    const key = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "network";
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === key));
+    $("view").innerHTML = '<div class="note">Завантаження…</div>';
+    try { await TABS[key][1]($("view")); } catch (e) { $("view").innerHTML = missing(e); }
+  });
+}
+
+/* Мережа */
+async function viewNetwork(el) {
+  const s = await api("/api/analytics/summary");
+  markSynthetic(s.measured && s.measured.synthetic);
+  const cov = s.coverage;
+  let html = "<h2>Мережа за розкладом</h2><div class='tiles'>" +
+    tile(num(s.routes, 0), "маршрутів") + tile(num(s.stops, 0), "зупинок") + tile(num(s.nodes, 0), "вузлів (пересадочних груп)") +
+    tile(num(s.hubs, 0), "великих вузлів") + tile(num(s.length_km_median) + " км", "медіана довжини маршруту") +
+    tile(num(s.sched_speed_kmh_median) + " км/год", "швидкість за розкладом (медіана)");
+  if (s.measured) html += tile(num(s.measured.speed_kmh) + " км/год", "виміряна швидкість" + (s.measured.synthetic ? " (штучні дані)" : ""));
+  html += "</div>";
+  html += "<div class='grid2'><div class='box'><h3>Маршрути за типом</h3>" +
+    barChart(Object.entries(s.routes_by_type).map(([k, v]) => ({label: k, value: v})), {digits: 0}) + "</div>";
+  if (cov) {
+    const total = Object.values(cov.cells || {}).reduce((a, b) => a + b, 0) || 1;
+    html += "<div class='box'><h3>Доступність зупинок (сітка " + num(cov.cell_m, 0) + " м)</h3>" +
+      barChart(Object.entries(cov.cells).map(([k, v], i) => ({label: k + " м", value: v / total, text: pct(v / total, 1),
+        color: ["var(--c3)", "var(--c2)", "#e03131"][i] || "var(--c1)"})), {max: 1}) +
+      `<div class="note">${esc(cov.note || "")}. Територія ${num(cov.territory_km2)} км², зупинок усередині межі: ${pct(cov.stops_inside_share)}.</div></div>`;
+  }
+  html += "</div>";
+  try {
+    const a = await api("/api/analytics/answers");
+    html += "<h2>Основні запитання</h2><div class='grid2'>" +
+      `<div class='box'><h3>Найдовші маршрути (${esc(a.longest_routes.basis)})</h3>` + table([
+        {k: "short_name", t: "Маршрут", l: 1}, {k: Object.keys(a.longest_routes.rows[0] || {})[1], t: "хв", f: (v) => num(v, 0)},
+        {k: "length_km", t: "км", f: (v) => num(v)}, {k: "n_stops", t: "зупинок"}], a.longest_routes.rows) + "</div>" +
+      "<div class='box'><h3>Найінтенсивніші маршрути (рейсів у будній день)</h3>" + table([
+        {k: "short_name", t: "Маршрут", l: 1}, {k: "n_trips_weekday", t: "рейсів"}, {k: "n_stops", t: "зупинок"}], a.busiest_routes) + "</div>" +
+      "<div class='box'><h3>Найважливіші вузли</h3>" + table([
+        {k: "name", t: "Вузол", l: 1}, {k: "n_routes", t: "маршрутів"}, {k: "n_trips_weekday", t: "рейсів/день"}], a.important_nodes) + "</div></div>";
+  } catch (e) { /* відповіді не обов'язкові */ }
+  el.innerHTML = html;
+}
+
+/* Маршрути */
+async function viewRoutes(el) {
+  const all = (await api("/api/analytics/routes?limit=1000")).routes;
+  markSynthetic(all.some((r) => r.is_synthetic));
+  const types = [...new Set(all.map((r) => r.route_type_name))];
+  const hasSpeed = all.some((r) => r.speed_kmh != null);
+  el.innerHTML = `<div class="bar"><label>Тип: <select id="f-type"><option value="">усі</option>${types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
+    <label>Пошук: <input id="f-q" type="search" placeholder="номер або назва"></label>
+    <label>Сортувати: <select id="f-sort"><option value="short_name">за номером</option><option value="n_trips_weekday">за рейсами</option>
+    <option value="length_km">за довжиною</option><option value="sched_speed_kmh">за швидкістю розкладу</option>
+    ${hasSpeed ? '<option value="speed_kmh">за виміряною швидкістю</option><option value="peak_ratio">за впливом піків</option>' : ""}</select></label>
+    <span id="f-n" class="pill"></span></div><div id="r-table"></div><div id="r-card"></div>`;
+  const draw = () => {
+    const t = $("f-type").value, q = $("f-q").value.trim().toLowerCase(), k = $("f-sort").value;
+    let rows = all.filter((r) => (!t || r.route_type_name === t) &&
+      (!q || String(r.short_name).toLowerCase().includes(q) || String(r.long_name || "").toLowerCase().includes(q)));
+    rows = rows.slice().sort((a, b) => k === "short_name" ?
+      String(a.short_name).localeCompare(String(b.short_name), "uk", {numeric: true}) : (b[k] ?? -1) - (a[k] ?? -1));
+    $("f-n").textContent = rows.length + " маршрутів";
+    const cols = [{k: "short_name", t: "Маршрут", l: 1}, {k: "route_type_name", t: "Тип", l: 1}, {k: "long_name", t: "Назва", l: 1},
+      {k: "n_trips_weekday", t: "Рейсів"}, {k: "n_stops", t: "Зупинок"}, {k: "length_km", t: "км", f: (v) => num(v)},
+      {k: "duration_min", t: "хв (розклад)", f: (v) => num(v, 0)}, {k: "sched_speed_kmh", t: "км/год (розклад)", f: (v) => num(v)}];
+    if (hasSpeed) cols.push({k: "speed_kmh", t: "км/год (факт)", f: (v) => num(v)}, {k: "peak_ratio", t: "пік/день", f: (v) => num(v, 2)});
+    $("r-table").innerHTML = table(cols, rows, {click: 1});
+    $("r-table").querySelectorAll("tr.click").forEach((tr) => tr.onclick = () => routeCard(rows[tr.dataset.i]));
+  };
+  ["f-type", "f-sort"].forEach((i) => $(i).onchange = draw);
+  $("f-q").oninput = draw;
+  draw();
+}
+async function routeCard(r) {
+  const box = $("r-card");
+  box.innerHTML = '<div class="note">Завантаження…</div>';
+  let d = {hourly: [], weekday: []};
+  try { d = await api("/api/analytics/routes/" + encodeURIComponent(r.route_id)); } catch (e) { /* без профілів */ }
+  const hr = (we) => d.hourly.filter((x) => !!x.is_weekend === we).map((x) => [x.hour, x.speed_kmh]);
+  const wd = d.weekday.map((x) => [x.weekday, x.speed_kmh]);
+  const fact = (k, t, f = num) => r[k] != null ? `<tr><td class="l">${t}</td><td>${f(r[k])}</td></tr>` : "";
+  box.innerHTML = `<h2>Маршрут ${esc(r.short_name)} · ${esc(r.route_type_name)} ${r.is_synthetic ? SYN : ""}</h2>
+    <div class="grid2"><div class="box"><h3>Показники</h3><table>
+      ${fact("n_trips_weekday", "Рейсів у будній день", (v) => num(v, 0))}${fact("n_stops", "Зупинок", (v) => num(v, 0))}
+      ${fact("length_km", "Довжина, км")}${fact("duration_min", "Тривалість за розкладом, хв", (v) => num(v, 0))}
+      ${fact("stop_spacing_m", "Середня відстань між зупинками, м", (v) => num(v, 0))}${fact("service_start", "Початок руху", esc)}${fact("service_end", "Кінець руху", esc)}
+      ${fact("speed_kmh", "Виміряна швидкість, км/год")}${fact("peak_ratio", "Відношення швидкості в пік до дня", (v) => num(v, 2))}
+      ${fact("cv_travel", "Мінливість часу проїзду", (v) => num(v, 2))}${fact("n_full_passes", "Повних проходів у даних", (v) => num(v, 0))}
+      </table></div>
+    <div class="box"><h3>Швидкість за годиною, км/год</h3>${lineChart([
+      {name: "будні", color: "var(--c1)", pts: hr(false)}, {name: "вихідні", color: "var(--c2)", pts: hr(true)}], {xstep: 3, label: "швидкість за годиною"})}</div>
+    <div class="box"><h3>Швидкість за днем тижня, км/год</h3>${lineChart([
+      {name: "швидкість", color: "var(--c1)", pts: wd}], {xstep: 1, xlabel: (x) => DAYS[x], label: "швидкість за днем"})}</div></div>`;
+  box.scrollIntoView({behavior: "smooth", block: "nearest"});
+}
+
+/* Вузли */
+async function viewNodes(el) {
+  el.innerHTML = `<div class="bar"><label>Показати: <select id="n-hub"><option value="1">великі вузли</option><option value="">усі</option></select></label>
+    <label>Сортувати: <select id="n-sort"><option value="n_routes">за кількістю маршрутів</option><option value="n_trips_weekday">за рейсами</option><option value="n_stops">за зупинками</option></select></label></div>
+    <div id="n-body"></div>`;
+  const draw = async () => {
+    const d = await api(`/api/analytics/nodes?limit=200&hubs_only=${$("n-hub").value ? "true" : "false"}&sort=${$("n-sort").value}`);
+    $("n-body").innerHTML = `<div class="note">${d.count} вузлів (показано до 200)</div><div class="grid2"><div class="box"><h3>Перші 12 за обраним показником</h3>` +
+      barChart(d.nodes.slice(0, 12).map((n) => ({label: String(n.name).slice(0, 22), value: n[$("n-sort").value]})), {digits: 0, left: 150}) + "</div></div>" +
+      table([{k: "name", t: "Вузол", l: 1}, {k: "n_stops", t: "Зупинок"}, {k: "n_routes", t: "Маршрутів"}, {k: "n_trips_weekday", t: "Рейсів/день"},
+        {k: "routes", t: "Маршрути", l: 1, f: (v) => esc(Array.isArray(v) ? v.join(", ") : v)}], d.nodes);
+  };
+  $("n-hub").onchange = $("n-sort").onchange = draw;
+  await draw();
+}
+
+/* Швидкості */
+async function viewSpeeds(el) {
+  const routes = (await api("/api/analytics/routes?limit=1000")).routes;
+  el.innerHTML = `<div class="bar"><label>Область: <select id="s-scope"><option value="">уся мережа</option>
+    ${routes.filter((r) => r.speed_kmh != null).map((r) => `<option value="${esc(r.route_id)}">маршрут ${esc(r.short_name)}</option>`).join("")}</select></label>
+    <span id="s-syn"></span></div><div id="s-body"></div>`;
+  const draw = async () => {
+    const sc = $("s-scope").value;
+    const t = await api("/api/analytics/temporal" + (sc ? "?route_id=" + encodeURIComponent(sc) : ""));
+    $("s-syn").innerHTML = t.synthetic ? SYN : ""; markSynthetic(t.synthetic);
+    const hr = (we) => t.hourly.filter((x) => !!x.is_weekend === we).map((x) => [x.hour, x.speed_kmh]);
+    let html = `<div class="grid2"><div class="box"><h3>Швидкість за годиною, км/год</h3>${lineChart([
+      {name: "будні", color: "var(--c1)", pts: hr(false)}, {name: "вихідні", color: "var(--c2)", pts: hr(true)}], {xstep: 3})}
+      <div class="note">Вночі руху немає (комендантська година), тому годин 0–5 у реальних даних не буде.</div></div>
+      <div class="box"><h3>Швидкість за днем тижня, км/год</h3>${lineChart([
+      {name: "швидкість", color: "var(--c3)", pts: t.weekday.map((x) => [x.weekday, x.speed_kmh])}], {xstep: 1, xlabel: (x) => DAYS[x]})}</div></div>`;
+    el.querySelector("#s-body").innerHTML = html;
+    if (!sc) {
+      try {
+        const [a, b] = await Promise.all([api("/api/analytics/slow-segments?by=speed&limit=15"), api("/api/analytics/slow-segments?by=peak_drop&limit=15")]);
+        const rows = (g) => g.features.map((f) => f.properties);
+        const seg = {k: "from_stop", t: "Відрізок (зупинка → зупинка)", l: 1, f: (v, r) => v ? esc(v) + " → " + esc(r.to_stop ?? "") : esc(r.pair)};
+        const cols = [seg, {k: "routes", t: "Маршрути", l: 1}, {k: "n_obs", t: "Спостережень"},
+          {k: "speed_kmh", t: "Середня, км/год", f: (v) => num(v)}, {k: "day_kmh", t: "Удень поза піком, км/год", f: (v) => num(v)},
+          {k: "peak_kmh", t: "У пік, км/год", f: (v) => num(v)}, {k: "peak_drop_pct", t: "Падіння в пік, %", f: (v) => num(v, 0)}];
+        $("s-body").insertAdjacentHTML("beforeend", "<h2>Найповільніші відрізки " + (a.synthetic ? SYN : "") + "</h2>" + table(cols, rows(a)) +
+          "<h2>Найбільше падіння швидкості в пік</h2><div class='note'>Падіння = на скільки відсотків швидкість у будній пік (ранок і вечір) нижча за швидкість удень поза піком на тому самому відрізку. Відрізок — це проїзд між двома сусідніми зупинками. Чим більше спостережень, тим надійніше число.</div>" + table(cols, rows(b)));
+      } catch (e) { $("s-body").insertAdjacentHTML("beforeend", missing(e)); }
+    }
+  };
+  $("s-scope").onchange = draw;
+  await draw();
+}
+
+/* Пунктуальність */
+async function viewPunctuality(el) {
+  const sm = await api("/api/analytics/punctuality/summary");
+  markSynthetic(sm.synthetic);
+  const rt = (await api("/api/analytics/punctuality/routes")).routes;
+  const types = [...new Set(rt.map((r) => r.route_type_name).filter(Boolean))];
+  let html = `<h2>Запізнення відносно розкладу ${sm.synthetic ? SYN : ""}</h2><div class="tiles">
+    ${tile(num(sm.arrivals, 0), "прибуттів на зупинки")}${tile(pct(sm.share_on_time), "вчасно")}
+    ${tile(pct(sm.share_late), "із запізненням")}${tile(pct(sm.share_early), "раніше розкладу")}
+    ${tile(num(sm.median_delay_s, 0) + " с", "медіана запізнення")}${tile(pct(sm.schedule_found_share), "проїздів зі знайденим розкладом")}</div>
+    <div class="note">Вчасно — від ${num(sm.early_s, 0)} с раніше до ${num(sm.late_s, 0)} с пізніше за розклад. Якщо рейс у потоці визначено неточно, частки запізнень і ранніх прибуттів завищуються. Днів у даних: ${(sm.days || []).length}.</div>
+    <div class="grid2"><div id="p-hour" class="box"></div></div>
+    <h2>Маршрути</h2><div class="bar"><label>Тип: <select id="p-type"><option value="">усі</option>${types.map((t) => `<option>${esc(t)}</option>`).join("")}</select></label>
+    <label>Сортувати: <select id="p-sort"><option value="share_late">за часткою запізнень</option><option value="median_delay_s">за медіаною запізнення</option>
+    <option value="delay_growth_s">за наростанням запізнення</option><option value="share_early">за часткою ранніх</option></select></label></div><div id="p-routes"></div>
+    <h2>Зупинки з найбільшою часткою запізнень</h2><div id="p-stops"></div>`;
+  el.innerHTML = html;
+  const h = (await api("/api/analytics/punctuality/hourly")).hourly;
+  const ser = (we, k) => h.filter((x) => !!x.is_weekend === we).map((x) => [x.hour, x[k] * 100]);
+  $("p-hour").innerHTML = "<h3>Частка запізнень і ранніх прибуттів за годиною, %</h3>" + lineChart([
+    {name: "запізнення, будні", color: "var(--c2)", pts: ser(false, "share_late")},
+    {name: "раніше розкладу, будні", color: "var(--c3)", pts: ser(false, "share_early")}], {xstep: 2});
+  const draw = () => {
+    const t = $("p-type").value, k = $("p-sort").value;
+    const rows = rt.filter((r) => !t || r.route_type_name === t).sort((a, b) => (b[k] ?? -1e9) - (a[k] ?? -1e9));
+    $("p-routes").innerHTML = table([{k: "short_name", t: "Маршрут", l: 1, f: (v, r) => esc(v ?? r.route_id)}, {k: "route_type_name", t: "Тип", l: 1},
+      {k: "n_obs", t: "Прибуттів"}, {k: "share_on_time", t: "Вчасно", f: (v) => pct(v)}, {k: "share_late", t: "Запізнення", f: (v) => pct(v)},
+      {k: "share_early", t: "Раніше", f: (v) => pct(v)}, {k: "median_delay_s", t: "Медіана, с", f: (v) => num(v, 0)},
+      {k: "p90_delay_s", t: "90% квантиль, с", f: (v) => num(v, 0)}, {k: "delay_growth_s", t: "Наростання вздовж лінії, с", f: (v) => num(v, 0)}], rows);
+  };
+  $("p-type").onchange = $("p-sort").onchange = draw; draw();
+  try {
+    const st = (await api("/api/analytics/punctuality/stops")).stops;
+    $("p-stops").innerHTML = table([{k: "stop_name", t: "Зупинка", l: 1, f: (v, r) => esc(v ?? r.stop_id)}, {k: "n_obs", t: "Прибуттів"},
+      {k: "share_late", t: "Запізнення", f: (v) => pct(v)}, {k: "median_delay_s", t: "Медіана, с", f: (v) => num(v, 0)}], st);
+  } catch (e) { $("p-stops").innerHTML = missing(e); }
+}
+
+/* Піки: завантаженість за годинами */
+async function viewPeaks(el) {
+  const sm = await api("/api/analytics/load/summary");
+  const h = (await api("/api/analytics/load/hourly")).hourly;
+  markSynthetic(sm.synthetic);
+  const win = (w) => (w || []).map(([a, b]) => `${String(a).padStart(2, "0")}:00–${String(b).padStart(2, "0")}:00`).join(", ") || "—";
+  const wd = sm.weekday || {}, we = sm.weekend;
+  let html = `<h2>Завантаженість мережі за часом доби ${sm.synthetic ? SYN : ""}</h2><div class="tiles">
+    ${tile(win(wd.peak_windows), "пікові години за розкладом, будні")}${tile(we ? win(we.peak_windows) : "—", "пікові години, вихідні")}
+    ${tile(num(wd.max_trips_active, 0), "рейсів одночасно в пік (будні)")}
+    ${wd.speed_in_peak_kmh != null ? tile(num(wd.speed_in_peak_kmh) + " проти " + num(wd.speed_off_peak_kmh), "швидкість у піку проти поза піком, км/год") : ""}
+    ${wd.corr_load_speed != null ? tile(num(wd.corr_load_speed, 2), "зв'язок навантаження й швидкості (−1…1)") : ""}</div>
+    <div class="note">${esc(sm.note)} Пік — години, коли на лінії не менше ${pct(sm.peak_share)} від максимуму рейсів за добу.</div>`;
+  const pts = (we_, k, f = 1) => h.filter((x) => !!x.is_weekend === we_ && x[k] != null).map((x) => [x.hour, x[k] * f]);
+  html += `<div class="grid2"><div class="box"><h3>Індекс навантаження за годиною (100% — максимум доби)</h3>${lineChart([
+    {name: "будні", color: "var(--c1)", pts: pts(false, "load_index", 100)}, {name: "вихідні", color: "var(--c2)", pts: pts(true, "load_index", 100)}], {xstep: 2})}</div>
+    <div class="box"><h3>Навантаження й швидкість, будні (100% — максимум і медіана доби)</h3>${lineChart([
+    {name: "навантаження", color: "var(--c1)", pts: pts(false, "load_index", 100)}, {name: "швидкість", color: "var(--c3)", pts: pts(false, "speed_index", 100)}], {xstep: 2})}
+    <div class="note">Швидкість показана лише за години, де є виміряний рух.</div></div>
+    <div class="box"><h3>Рейси на лінії за годиною, будні</h3>${barChart(h.filter((x) => !x.is_weekend && x.sched_trips_active > 0).sort((a, b) => a.hour - b.hour)
+      .map((x) => ({label: String(x.hour).padStart(2, "0") + ":00", value: x.sched_trips_active, color: x.is_peak ? "var(--c2)" : "var(--c1)"})), {digits: 0, left: 50})}
+    <div class="note">Помаранчевим позначено пікові години.</div></div></div>`;
+  try {
+    const rt = (await api("/api/analytics/load/routes")).routes.sort((a, b) => (b.peak_speed_drop_pct ?? -1e9) - (a.peak_speed_drop_pct ?? -1e9));
+    html += "<h2>Маршрути: піковий час і втрата швидкості в піку</h2>" + table([
+      {k: "short_name", t: "Маршрут", l: 1, f: (v, r) => esc(v ?? r.route_id)}, {k: "route_type_name", t: "Тип", l: 1}, {k: "peak_hours", t: "Піковий час", l: 1},
+      {k: "trips_peak", t: "Рейсів у піку", f: (v) => num(v, 0)}, {k: "trips_offpeak", t: "Рейсів поза піком", f: (v) => num(v, 0)},
+      {k: "peak_to_offpeak", t: "Пік/поза піком", f: (v) => num(v, 2)}, {k: "peak_speed_drop_pct", t: "Швидкість у піку нижча на, %", f: (v) => num(v, 0)}], rt);
+  } catch (e) { html += missing(e); }
+  el.innerHTML = html;
+}
+
+/* Райони */
+function mix(a, b, t) { return a.map((x, i) => Math.round(x + (b[i] - x) * t)); }
+function districtMap(fc, key) {
+  const rings = [];
+  const flat = (g) => g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+  const feats = fc.features.map((f) => ({p: f.properties, polys: flat(f.geometry)}));
+  const pts = feats.flatMap((f) => f.polys.flatMap((po) => po[0]));
+  const lon0 = Math.min(...pts.map((p) => p[0])), lon1 = Math.max(...pts.map((p) => p[0]));
+  const lat0 = Math.min(...pts.map((p) => p[1])), lat1 = Math.max(...pts.map((p) => p[1]));
+  const k = Math.cos(((lat0 + lat1) / 2) * Math.PI / 180), W = 520, H = Math.min(520, W * (lat1 - lat0) / ((lon1 - lon0) * k));
+  const X = (lon) => (lon - lon0) / (lon1 - lon0) * W, Y = (lat) => H - (lat - lat0) / (lat1 - lat0) * H;
+  const vals = feats.map((f) => f.p[key]).filter((v) => v != null);
+  const lo = Math.min(...vals), hi = Math.max(...vals);
+  const body = feats.map((f) => {
+    const v = f.p[key], t = v == null || hi === lo ? 0 : (v - lo) / (hi - lo);
+    const col = v == null ? "#adb5bd" : `rgb(${mix([255, 232, 204], [201, 42, 42], t).join(",")})`;
+    const d = f.polys.map((po) => po.map((ring) => "M" + ring.map((c) => X(c[0]).toFixed(1) + " " + Y(c[1]).toFixed(1)).join("L") + "Z").join("")).join("");
+    const cx = f.polys[0][0].reduce((a, c) => a + c[0], 0) / f.polys[0][0].length, cy = f.polys[0][0].reduce((a, c) => a + c[1], 0) / f.polys[0][0].length;
+    return `<path d="${d}" fill="${col}" stroke="var(--fg)" stroke-width="1" fill-rule="evenodd"><title>${esc(f.p.district)}: ${v == null ? "немає даних" : num(v, 0)}</title></path>` +
+      `<text x="${X(cx)}" y="${Y(cy)}" text-anchor="middle" style="fill:#1b1f24;font-size:12px;font-weight:600">${esc(String(f.p.district).replace(" район", ""))}</text>`;
+  }).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Карта районів за індексом проблемності">${body}</svg>
+    <div class="legend"><span><i style="background:rgb(255,232,204)"></i>менше проблем</span><span><i style="background:rgb(201,42,42)"></i>більше проблем</span></div>`;
+}
+
+async function viewDistricts(el) {
+  let d, layers;
+  try {
+    d = await api("/api/analytics/districts");
+    layers = await api("/api/analytics/districts/layers");
+  } catch (e) { el.innerHTML = "<h2>Райони</h2>" + missing(e); return; }
+  const rows = d.districts;
+  markSynthetic(d.summary && d.summary.synthetic);
+  const labels = {speed_kmh: "швидкість", peak_drop_pct: "падіння в пік", bunch_share: "скупчення", share_late: "запізнення",
+    anomalies_per_1000: "аномалії", uncovered_share: "непокрита територія"};
+  el.innerHTML = `<h2>Проблемність районів ${d.summary && d.summary.synthetic ? SYN : ""}</h2>
+    <div class="note">${esc(d.summary ? d.summary.note : "")} У складі індексу: ${((d.summary || {}).components || []).map((c) => labels[c] || c).join(", ") || "—"}.</div>
+    <div class="grid2"><div class="box"><h3>Індекс проблемності (0–100)</h3>${districtMap(layers, "problem_index")}</div>
+    <div class="box"><h3>Райони за індексом</h3>${barChart(rows.filter((r) => r.problem_index != null).map((r) => ({label: String(r.district).replace(" район", ""),
+      value: r.problem_index, color: "var(--c2)"})), {max: 100, digits: 0, left: 110})}</div></div>
+    <h2>Показники районів</h2>` + table([{k: "district", t: "Район", l: 1}, {k: "problem_index", t: "Індекс", f: (v) => num(v, 0)},
+      {k: "main_issue", t: "Головна проблема", l: 1, f: (v) => esc(v ?? "виражених відхилень немає")},
+      {k: "area_km2", t: "км²"}, {k: "n_stops", t: "Зупинок"}, {k: "stops_per_km2", t: "Зупинок на км²", f: (v) => num(v)},
+      {k: "n_routes", t: "Маршрутів"}, {k: "speed_kmh", t: "Швидкість, км/год", f: (v) => num(v)}, {k: "peak_drop_pct", t: "Падіння в пік, %", f: (v) => num(v, 0)},
+      {k: "bunch_share", t: "Скупчення", f: (v) => pct(v, 1)}, {k: "share_late", t: "Запізнення", f: (v) => pct(v)},
+      {k: "uncovered_share", t: "Без зупинки 300 м", f: (v) => pct(v)}, {k: "anomalies_per_1000", t: "Аномалій на 1000", f: (v) => num(v, 2)}], rows);
+}
+
+/* Скупчення */
+async function viewBunching(el) {
+  const s = await api("/api/analytics/bunching/summary");
+  markSynthetic(s.synthetic);
+  const hours = Object.keys(s.by_hour || {}).map(Number).sort((a, b) => a - b);
+  let html = `<h2>Скупчення машин ${s.synthetic ? SYN : ""}</h2><div class="tiles">
+    ${tile(num(s.headways, 0), "інтервалів між машинами")}${tile(pct(s.bunch_share, 1), "скупчень (оцінка знизу)")}
+    ${tile(pct(s.gap_share, 1), "розривів (оцінка зверху)")}${tile(num(s.ewt_excess_s, 0) + " с", "додаткове очікування (EWT)")}
+    ${tile(num((s.days || []).length, 0), "днів у даних")}</div>
+    <div class="note">Покриття даних неповне: скупчення недооцінюються, а розриви й додаткове очікування можуть бути завищені.</div>
+    <div class="grid2"><div class="box"><h3>Частка скупчень за годиною</h3>${lineChart([
+      {name: "скупчення", color: "var(--c4)", pts: hours.map((h) => [h, s.by_hour[h].bunch_share * 100])},
+      {name: "розриви", color: "var(--c2)", pts: hours.map((h) => [h, s.by_hour[h].gap_share * 100])}], {xstep: 2})}
+      <div class="note">Вісь Y — відсотки інтервалів.</div></div></div>`;
+  try {
+    const rt = await api("/api/analytics/bunching/routes");
+    rt.sort((a, b) => b.bunch_share - a.bunch_share);
+    html += "<h2>Маршрути</h2>" + table([{k: "route_name", t: "Маршрут", l: 1}, {k: "n_headways", t: "Інтервалів"},
+      {k: "median_headway_s", t: "Інтервал, с", f: (v) => num(v, 0)}, {k: "bunch_share", t: "Скупчення", f: (v) => pct(v, 1)},
+      {k: "gap_share", t: "Розриви", f: (v) => pct(v, 1)}, {k: "ewt_excess_s", t: "EWT, с", f: (v) => num(v, 0)},
+      {k: "cluster_label", t: "Група", l: 1}], rt);
+    const st = (await api("/api/analytics/bunching/stops")).features.map((f) => f.properties)
+      .filter((p) => p.n_headways >= 10).sort((a, b) => b.bunch_share - a.bunch_share).slice(0, 25);
+    html += "<h2>Зупинки з найбільшою часткою скупчень</h2>" + table([{k: "name", t: "Зупинка", l: 1}, {k: "n_headways", t: "Інтервалів"},
+      {k: "bunch_share", t: "Скупчення", f: (v) => pct(v, 1)}, {k: "gap_share", t: "Розриви", f: (v) => pct(v, 1)},
+      {k: "top_routes", t: "Маршрути", l: 1}], st);
+  } catch (e) { html += missing(e); }
+  el.innerHTML = html;
+}
+
+/* Моделі */
+async function viewModels(el) {
+  const m = await api("/api/models");
+  const none = (cmd) => `<div class="empty">Немає результатів. Створити: <code>${cmd}</code></div>`;
+  let html = "<h2>Прогноз прибуття (ШІ проти розкладу)</h2>";
+  if (!m.eta) html += none("python modeling/eta_vs_schedule.py --data data --save");
+  else {
+    markSynthetic(m.eta.synthetic);
+    const names = Object.keys(m.eta.overall), colors = ["#868e96", "var(--c2)", "var(--c3)", "var(--c1)"];
+    html += `<div class="note">Навчальних прикладів: ${num(m.eta.train_examples, 0)}, перевірочних: ${num(m.eta.test_examples, 0)}. ${m.eta.synthetic ? SYN : ""}
+      Виграш бустингу порівняно з розкладом: <b>${num(m.eta.gain_vs_schedule_pct)}%</b> за середньою абсолютною похибкою.</div>
+      <div class="grid2"><div class="box"><h3>Середня похибка, с (менше — краще)</h3>${barChart(names.map((n, i) => ({label: n, value: m.eta.overall[n].mae_s, color: colors[i % 4]})), {digits: 0})}</div>
+      <div class="box"><h3>Похибка за горизонтом (зупинок уперед), с</h3>${lineChart(names.map((n, i) => ({name: n, color: colors[i % 4],
+        pts: Object.keys(m.eta.by_horizon).map(Number).sort((a, b) => a - b).map((h) => [h, m.eta.by_horizon[h][n].mae_s])})), {xstep: 1})}</div>
+      <div class="box"><h3>Частка прогнозів із похибкою до хвилини</h3>${barChart(names.map((n, i) => ({label: n, value: m.eta.overall[n].within_60s, text: pct(m.eta.overall[n].within_60s), color: colors[i % 4]})), {max: 1})}</div>
+      <div class="box"><h3>Що враховує модель (важливість ознак)</h3>${barChart(Object.entries(m.eta.importance || {}).slice(0, 8).map(([k, v]) => ({label: k, value: v, text: num(v, 4)})), {digits: 4})}</div></div>`;
+  }
+  html += "<h2>Аномалії: порівняння методів</h2>";
+  if (!m.anomaly_benchmark && !m.anomalies) html += none("python modeling/compare_anomalies.py --data data");
+  if (m.anomaly_benchmark) {
+    const b = m.anomaly_benchmark, ms = Object.entries(b.methods);
+    markSynthetic(b.synthetic_background);
+    html += `<div class="note">Перевірка на штучно вставлених аномаліях (${b.repeats} повторів, ${b.events_per_repeat} подій у повторі). ${b.synthetic_background ? SYN : ""}</div>
+      <div class="grid2"><div class="box"><h3>Знайдено подій (частка)</h3>${barChart(ms.map(([k, v]) => ({label: k, value: v.events.mean, text: pct(v.events.mean)})), {max: 1})}</div>
+      <div class="box"><h3>Знайдено за типом події</h3><table><thead><tr><th>Метод</th><th>сповільнення</th><th>зупинка</th><th>прискорення</th><th>хибних тривог</th></tr></thead><tbody>${ms.map(([k, v]) =>
+        `<tr><td>${esc(k)}</td><td>${pct(v.ev_slowdown.mean)}</td><td>${pct(v.ev_stop.mean)}</td><td>${pct(v.ev_fast.mean)}</td><td>${num(v.false.mean, 0)}</td></tr>`).join("")}</tbody></table></div></div>`;
+  }
+  html += "<h2>Кластеризація: порівняння методів</h2>";
+  if (!m.clusters) html += none("python modeling/compare_clustering.py --data data");
+  else {
+    markSynthetic(m.clusters.synthetic);
+    const rows = [];
+    for (const [lvl, part] of Object.entries({"відрізки": m.clusters.segments, "маршрути": m.clusters.routes})) {
+      if (!part) continue;
+      for (const meth of ["kmeans", "dbscan"]) {
+        const r = part[meth];
+        if (!r || r.found === false) { rows.push({lvl, meth, none: true}); continue; }
+        rows.push({lvl, meth, ...r, objects: part.objects});
+      }
+    }
+    html += `<div class="note">${m.clusters.synthetic ? SYN : ""} Силует — чим більше, тим краще; Девіс–Болдін — чим менше, тим краще; стабільність — збіг розбиття на підвибірках (1 = повний).</div>` +
+      table([{k: "lvl", t: "Об'єкти", l: 1}, {k: "meth", t: "Метод", l: 1, f: (v) => v === "kmeans" ? "K-середніх" : "DBSCAN"}, {k: "objects", t: "Кількість"},
+        {k: "clusters", t: "Кластерів"}, {k: "noise_share", t: "Шум", f: (v) => v == null ? "—" : pct(v)}, {k: "silhouette", t: "Силует", f: (v) => num(v, 2)},
+        {k: "davies_bouldin", t: "Девіс–Болдін", f: (v) => num(v, 2)}, {k: "stability_ari", t: "Стабільність", f: (v) => num(v, 2)},
+        {k: "ari_truth", t: "Збіг із відомою структурою", f: (v) => v == null ? "—" : num(v, 2)}],
+        rows.map((r) => r.none ? {lvl: r.lvl, meth: r.meth, objects: null} : r));
+  }
+  el.innerHTML = html;
+}
+
+/* Якість даних */
+async function viewQuality(el) {
+  let html = "<h2>Перевірка розкладу GTFS</h2>";
+  try {
+    const v = await api("/api/data/gtfs-validation");
+    html += `<div class="bar"><span class="pill ${v.errors ? "bad" : "ok"}">помилок: ${v.errors}</span><span class="pill ${v.warnings ? "warn" : "ok"}">попереджень: ${v.warnings}</span>
+      <span class="note">файл ${esc(v.file)}, перевірено ${esc(v.checked_at)}</span></div>` +
+      table([{k: "level", t: "Рівень", l: 1, f: (x) => `<span class="pill ${x === "ПОМИЛКА" ? "bad" : x === "ПОПЕРЕДЖЕННЯ" ? "warn" : ""}">${esc(x)}</span>`},
+        {k: "text", t: "Опис", l: 1}, {k: "count", t: "Кількість"}, {k: "total", t: "З", f: (x) => x || "—"},
+        {k: "examples", t: "Приклади", l: 1, f: (x) => esc((x || []).slice(0, 3).join(", "))}], v.items);
+  } catch (e) { html += missing(e) + '<div class="note">Створити: <code>python scripts/validate_gtfs.py --data data</code></div>'; }
+  html += "<h2>Стан збору й прогнозу</h2>";
+  try {
+    const h = await api("/api/health"), m = await api("/api/models");
+    const age = h.snapshot_age_s;
+    html += `<div class="tiles">${tile(h.collector_alive ? "працює" : "не працює", "колектор")}${tile(age == null ? "—" : num(age, 0) + " с", "вік останнього знімка")}
+      ${tile(h.routes ?? "—", "маршрутів у розкладі")}${tile(m.eta_status.available ? "готова" : "немає", "модель прогнозу прибуття")}</div>
+      <div class="note">Розклад: ${esc(h.schedule || "—")}. ${m.eta_status.available ? "" : esc(m.eta_status.reason || "")}</div>`;
+  } catch (e) { html += missing(e); }
+  el.innerHTML = html;
+}
+
+buildTabs();
+window.addEventListener("hashchange", show);
+show();
+</script>
+</body>
+</html>

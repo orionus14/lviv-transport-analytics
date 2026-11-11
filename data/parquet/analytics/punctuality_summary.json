@@ -1,0 +1,21 @@
+{
+  "synthetic": false,
+  "days": [
+    "2026-11-07",
+    "2026-11-11"
+  ],
+  "schedule": "20261107T172211Z_45b8c861.zip",
+  "arrivals": 76959,
+  "dropped_implausible": 222,
+  "schedule_found_share": 0.9835,
+  "late_s": 300.0,
+  "early_s": 60.0,
+  "n_obs": 76959,
+  "median_delay_s": -392.9601,
+  "mean_delay_s": -432.0074,
+  "p10_delay_s": -1806.453,
+  "p90_delay_s": 670.9709,
+  "share_late": 0.1318,
+  "share_early": 0.6687,
+  "share_on_time": 0.1995
+}

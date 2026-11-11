@@ -1,6 +1,22 @@
 services:
   collector:
     build: .
-    restart: unless-stopped
+    restart: unless-stopped   # сам перезапуститься після збою чи перезавантаження сервера
     volumes:
       - ./data:/data
+
+  # База PostGIS для просторових запитів. Запуск: docker compose up -d db
+  db:
+    image: postgis/postgis:16-3.4
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: transport
+      POSTGRES_PASSWORD: transport
+      POSTGRES_DB: transport
+    ports:
+      - "127.0.0.1:5432:5432"      # доступна лише з цього комп'ютера
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:

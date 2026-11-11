@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""Збирає всі дні відрізків в одну таблицю з ознаками для моделей.
+"""Збірка всіх днів відрізків в одну таблицю з ознаками для моделей.
 
-Береться data/parquet/segments/*.parquet (лише quality_ok) і додається:
+Джерело: data/parquet/segments/*.parquet (лише quality_ok). Додаються колонки:
   seg_key         "<shape_id>|<stop_idx>": унікальний відрізок розкладу;
-  date, hour, minute_of_day, weekday, is_weekend   за київським часом (початок відрізка);
+  date, hour, minute_of_day, weekday, is_weekend   за київським часом початку відрізка;
   daypart         night / morning_peak / day / evening_peak / evening;
   prev_travel_s   час проїзду попереднього відрізка тією ж машиною в тому ж проході;
   prev_seg_key    ключ попереднього відрізка (для порівняння з його нормою).
 
-Відкидаємо виміри з нереальною швидкістю (> --max-kmh, 80 за замовчуванням): це майже
-завжди помилки прив'язки на коротких відрізках. Скільки відкинуто, пишемо у звіті.
+Виміри з нереальною швидкістю (понад --max-kmh, за замовчуванням 80) відкидаються: це
+здебільшого помилки прив'язки на коротких відрізках. Кількість відкинутих наводиться у звіті.
 
 Результат: data/parquet/dataset/segments_all.parquet
-
-Запуск:
-    python processing/build_dataset.py --data data
 """
 from __future__ import annotations
 
@@ -42,7 +39,7 @@ def build(seg_dir: Path, max_kmh: float) -> tuple[pd.DataFrame, dict]:
     if not files:
         raise SystemExit("Немає таблиць відрізків. Спочатку: "
                          "python processing/build_segment_times.py --data data")
-    # pass_id кожного дня починається з нуля, тому додаємо день-джерело до ключа проходу.
+    # pass_id кожного дня починається з нуля, тому до ключа проходу додається день-джерело.
     df = pd.concat([pd.read_parquet(f).assign(src=f.stem) for f in files], ignore_index=True)
     stats = {"files": len(files), "rows_all": len(df)}
     df = df[df["quality_ok"]].copy()
@@ -50,7 +47,7 @@ def build(seg_dir: Path, max_kmh: float) -> tuple[pd.DataFrame, dict]:
     fast = df["speed_mps"] * 3.6 > max_kmh
     stats["dropped_fast"] = int(fast.sum())
     df = df[~fast].copy()
-    # Той самий вимір міг потрапити у два дні (пізній прохід о півночі): прибираємо дублі.
+    # Той самий вимір міг потрапити у два дні (пізній прохід о півночі): дублі прибираються.
     before = len(df)
     df = df.drop_duplicates(["vehicle_id", "shape_id", "stop_idx", "t_from"])
     stats["dropped_dupes"] = before - len(df)
